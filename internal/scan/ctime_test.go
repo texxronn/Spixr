@@ -85,6 +85,14 @@ func TestScanCTimeSort(t *testing.T) {
 	if got, want := entryNames(saved), []string{"b.jpg", "a.jpg", "c.jpg"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("ctime order = %v, want %v", got, want)
 	}
+
+	oldest, err := Scan(root, Options{Sort: "ctime-oldest"})
+	if err != nil {
+		t.Fatalf("Scan(ctime-oldest): %v", err)
+	}
+	if got, want := entryNames(oldest), []string{"c.jpg", "a.jpg", "b.jpg"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("ctime-oldest order = %v, want %v", got, want)
+	}
 	for _, e := range saved {
 		if e.CTime.IsZero() {
 			t.Errorf("%s: CTime was not populated", e.Name)
@@ -121,5 +129,17 @@ func TestScanCTimeEqualTieBreak(t *testing.T) {
 	want := []string{"img1.jpg", "img2.jpg", "img10.jpg"}
 	if got := entryNames(entries); !reflect.DeepEqual(got, want) {
 		t.Fatalf("ctime tie order = %v, want %v", got, want)
+	}
+
+	// Oldest-first reverses only the time comparison; ties stay in natural order.
+	entries = []Entry{
+		{Name: "old10.jpg", Path: filepath.Join(root, "old10.jpg"), CTime: base},
+		{Name: "old2.jpg", Path: filepath.Join(root, "old2.jpg"), CTime: base},
+		{Name: "new.jpg", Path: filepath.Join(root, "new.jpg"), CTime: base.Add(time.Hour)},
+	}
+	sortEntries(entries, "ctime-oldest")
+	want = []string{"old2.jpg", "old10.jpg", "new.jpg"}
+	if got := entryNames(entries); !reflect.DeepEqual(got, want) {
+		t.Fatalf("ctime-oldest order = %v, want %v", got, want)
 	}
 }

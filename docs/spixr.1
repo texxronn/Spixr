@@ -109,7 +109,7 @@ and
 .B \-\-random
 with conflicting values is a usage error (exit status 2).
 .TP
-\fB\-\-sort\fR \fInatural\fR|\fIname\fR|\fImodified\fR|\fIctime\fR|\fIsize\fR
+\fB\-\-sort\fR \fInatural\fR|\fIname\fR|\fImodified\fR|\fIctime\fR|\fIctime-oldest\fR|\fIsize\fR
 Folder sort order. Corresponds to the
 .B sort
 configuration key. Default: \fInatural\fR. See
@@ -245,29 +245,35 @@ to sorted order with the current image selected at its sorted position.
 Starting in random mode opens a random image first.
 .TP
 \fBt\fR
-Toggle ctime (saved-time) order on and off, keeping the current image, its
-zoom, and its rotation. Turning it on orders the current folder by inode
-change time (ctime), newest first, with natural filename order breaking
-ties; this is typically the order in which downloaded files last landed or
-changed on disk, even when a downloader restored the server's modification
-time. Turning it off restores the configured
+Cycle ctime (saved-time) order while keeping the current image, its zoom,
+and its rotation. The first press orders the current folder by inode change
+time (ctime), newest first; the second press reverses the time direction to
+oldest first; the third press leaves ctime order and restores the configured
 .B sort
 order (or
 .I natural
 when
 .B sort
 itself is
-.IR ctime ).
-The toggle applies for the rest of the session, including
+.I ctime
+or
+.IR ctime-oldest ).
+Ties are always broken by natural filename order, so reversing ctime order
+does not reverse filenames. ctime is typically the order in which downloaded
+files last landed or changed on disk, even when a downloader restored the
+server's modification time. The cycle applies for the rest of the session,
+including
 .B F5
 rescans and folders opened from the prompt; the config file is not modified.
 With
 .B sort = "ctime"
 or
 .B \-\-sort ctime
-Spixr starts in ctime order and
+Spixr starts newest-first; with
+.I ctime-oldest
+it starts oldest-first; pressing
 .B t
-toggles back to
+then moves through the remaining ctime direction and finally to
 .IR natural .
 .TP
 \fB+\fR, \fB=\fR, keypad \fB+\fR
@@ -506,9 +512,9 @@ Navigation mode: \fI"normal"\fR or \fI"random"\fR.
 .TP
 \fBsort\fR = \fI"natural"\fR
 Sort order: \fI"natural"\fR, \fI"name"\fR, \fI"modified"\fR,
-\fI"ctime"\fR, or \fI"size"\fR. In the viewer,
+\fI"ctime"\fR, \fI"ctime-oldest"\fR, or \fI"size"\fR. In the viewer,
 .B t
-toggles ctime order on and off.
+cycles newest ctime, oldest ctime, and the configured sort.
 .TP
 \fBrecursive\fR = \fIfalse\fR
 Include images in subdirectories.
@@ -574,6 +580,12 @@ is updated when a file is created, written, renamed over, or has metadata
 changed, and is not restored by downloaders that preserve a server's
 Last-Modified timestamp, so this order usually matches when downloaded
 files were saved to disk.
+.TP
+\fIctime-oldest\fR
+Oldest inode change time (ctime) first, then natural order by name. This is
+the inverse of
+.IR ctime ;
+only the time comparison is reversed, ties remain in natural filename order.
 .TP
 \fIsize\fR
 Largest file first, then natural order by name.
@@ -685,6 +697,7 @@ spixr ~/Photos/2026                   # open a folder
 spixr ~/Photos/2026/trip.jpg          # open folder, select trip.jpg
 spixr --mode random --sort modified   # random order, newest first
 spixr --sort ctime ~/Downloads        # newest saved/ctime first
+spixr --sort ctime-oldest ~/Downloads # oldest saved/ctime first
 spixr --recursive --hidden ~/Pictures # include subfolders and dot-files
 spixr --wrap=false --resample nearest # stop at ends, crisp when zoomed
 spixr --background '#000000' --fit-upscale

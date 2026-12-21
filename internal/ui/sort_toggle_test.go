@@ -22,7 +22,7 @@ import (
 	"spixr/internal/view"
 )
 
-func TestToggleCTimeSortPreservesCurrentImageAndView(t *testing.T) {
+func TestCycleCTimeSortPreservesCurrentImageAndView(t *testing.T) {
 	root := t.TempDir()
 	// Creation order c, a, b gives newest-first ctime order b, a, c while
 	// natural order is a, b, c.
@@ -68,9 +68,9 @@ func TestToggleCTimeSortPreservesCurrentImageAndView(t *testing.T) {
 		t.Fatalf("initial natural index of a.jpg = %d, want 0", a.seq.Index())
 	}
 
-	// Toggle on: ctime order newest-first is b, a, c; a.jpg is still current
+	// First t: ctime order newest-first is b, a, c; a.jpg is still current
 	// and keeps its zoom/pan/rotation.
-	a.toggleCTimeSort()
+	a.cycleCTimeSort()
 	if a.scanSort() != "ctime" {
 		t.Fatalf("sort after toggle on = %q, want ctime", a.scanSort())
 	}
@@ -99,13 +99,38 @@ func TestToggleCTimeSortPreservesCurrentImageAndView(t *testing.T) {
 		t.Fatalf("toast = %q, want ctime order on", a.toastText)
 	}
 
-	// Toggle off: back to configured natural order, still on a.jpg.
-	a.toggleCTimeSort()
-	if a.scanSort() != "natural" {
-		t.Fatalf("sort after toggle off = %q, want natural", a.scanSort())
+	// Second t: inverse ctime order, oldest-first is c, a, b; a.jpg is in the
+	// middle and still current with its zoom/pan/rotation.
+	a.cycleCTimeSort()
+	if a.scanSort() != "ctime-oldest" {
+		t.Fatalf("sort after second t = %q, want ctime-oldest", a.scanSort())
+	}
+	if a.scanOptions().Sort != "ctime-oldest" {
+		t.Fatalf("scan options after second t = %q, want ctime-oldest", a.scanOptions().Sort)
 	}
 	if a.currentPath != filepath.Join(root, "a.jpg") || a.view != wantView || a.tex == nil {
-		t.Fatalf("state changed on toggle off: path=%q view=%+v tex=%v", a.currentPath, a.view, a.tex)
+		t.Fatalf("state changed on second t: path=%q view=%+v tex=%v", a.currentPath, a.view, a.tex)
+	}
+	if a.seq.Index() != 1 {
+		t.Fatalf("ctime-oldest index of a.jpg = %d, want 1", a.seq.Index())
+	}
+	if got, ok := a.seq.Peek(-1, 1); !ok || got.Name != "c.jpg" {
+		t.Fatalf("previous in ctime-oldest order = %+v (%v), want c.jpg", got, ok)
+	}
+	if got, ok := a.seq.Peek(1, 1); !ok || got.Name != "b.jpg" {
+		t.Fatalf("next in ctime-oldest order = %+v (%v), want b.jpg", got, ok)
+	}
+	if !strings.Contains(a.toastText, "ctime order reversed") {
+		t.Fatalf("toast = %q, want ctime order reversed", a.toastText)
+	}
+
+	// Third t: ctime off, back to configured natural order, still on a.jpg.
+	a.cycleCTimeSort()
+	if a.scanSort() != "natural" {
+		t.Fatalf("sort after third t = %q, want natural", a.scanSort())
+	}
+	if a.currentPath != filepath.Join(root, "a.jpg") || a.view != wantView || a.tex == nil {
+		t.Fatalf("state changed on third t: path=%q view=%+v tex=%v", a.currentPath, a.view, a.tex)
 	}
 	if a.seq.Index() != 0 {
 		t.Fatalf("natural index of a.jpg = %d, want 0", a.seq.Index())
@@ -117,15 +142,27 @@ func TestToggleCTimeSortPreservesCurrentImageAndView(t *testing.T) {
 		t.Fatalf("toast = %q, want ctime order off", a.toastText)
 	}
 
-	// If the configured sort is itself ctime, toggling off falls back to natural.
-	a.cfg.Sort = "ctime"
-	a.toggleCTimeSort() // natural -> ctime
+	// Fourth t returns to newest-first ctime.
+	a.cycleCTimeSort()
 	if a.scanSort() != "ctime" {
-		t.Fatalf("sort = %q, want ctime", a.scanSort())
+		t.Fatalf("sort after fourth t = %q, want ctime", a.scanSort())
 	}
-	a.toggleCTimeSort() // ctime -> natural because configured sort is ctime
+
+	// If the configured sort is itself ctime, cycling continues through the
+	// ctime states and "off" falls back to natural rather than repeating ctime.
+	a.cfg.Sort = "ctime"
+	a.currentSort = "ctime"
+	a.cycleCTimeSort() // ctime -> ctime-oldest
+	if a.scanSort() != "ctime-oldest" {
+		t.Fatalf("sort with ctime configured base = %q, want ctime-oldest", a.scanSort())
+	}
+	a.cycleCTimeSort() // ctime-oldest -> natural (configured ctime is not an off state)
 	if a.scanSort() != "natural" {
-		t.Fatalf("sort with ctime configured base = %q, want natural", a.scanSort())
+		t.Fatalf("sort after off with ctime configured base = %q, want natural", a.scanSort())
+	}
+	a.cycleCTimeSort() // natural -> ctime
+	if a.scanSort() != "ctime" {
+		t.Fatalf("sort after re-enable = %q, want ctime", a.scanSort())
 	}
 	if a.currentPath != filepath.Join(root, "a.jpg") {
 		t.Fatalf("current path after base fallback = %q", a.currentPath)
@@ -134,13 +171,14 @@ func TestToggleCTimeSortPreservesCurrentImageAndView(t *testing.T) {
 
 func TestSortDisplayNames(t *testing.T) {
 	tests := map[string]string{
-		"natural":  "natural order",
-		"name":     "name order",
-		"modified": "modified-time order (newest first)",
-		"ctime":    "ctime order (saved time, newest first)",
-		"size":     "size order (largest first)",
-		"":         "natural order",
-		"bogus":    "natural order",
+		"natural":      "natural order",
+		"name":         "name order",
+		"modified":     "modified-time order (newest first)",
+		"ctime":        "ctime order (newest saved first)",
+		"ctime-oldest": "ctime order (oldest saved first)",
+		"size":         "size order (largest first)",
+		"":             "natural order",
+		"bogus":        "natural order",
 	}
 	for in, want := range tests {
 		if got := sortDisplayName(in); got != want {

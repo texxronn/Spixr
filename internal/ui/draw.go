@@ -503,7 +503,7 @@ var helpRows = []helpRow{
 	{key: "← / →", desc: "Previous / next image"},
 	{key: "Home / End", desc: "First / last image in sorted order"},
 	{key: "r", desc: "Toggle random order"},
-	{key: "t", desc: "Toggle ctime (saved-time) order"},
+	{key: "t", desc: "Cycle ctime order: newest → oldest → off"},
 	{heading: true, desc: "VIEW"},
 	{key: "+ / = / -", desc: "Zoom in / zoom out"},
 	{key: "0", desc: "Fit to window (leaves zoom)"},

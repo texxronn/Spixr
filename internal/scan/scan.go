@@ -26,7 +26,7 @@ type Entry struct {
 type Options struct {
 	Recursive     bool
 	IncludeHidden bool
-	Sort          string // "natural" | "name" | "modified" | "ctime" | "size"
+	Sort          string // "natural" | "name" | "modified" | "ctime" | "ctime-oldest" | "size"
 }
 
 // Extensions is the base set of supported image file extensions, including
@@ -223,6 +223,10 @@ func sortEntries(entries []Entry, sortBy string) {
 		sort.SliceStable(entries, func(i, j int) bool {
 			return compareByCTime(entries[i], entries[j]) < 0
 		})
+	case "ctime-oldest":
+		sort.SliceStable(entries, func(i, j int) bool {
+			return compareByCTimeOldest(entries[i], entries[j]) < 0
+		})
 	case "size":
 		sort.SliceStable(entries, func(i, j int) bool {
 			return compareBySize(entries[i], entries[j]) < 0
@@ -269,6 +273,19 @@ func compareByCTime(a, b Entry) int {
 	if !a.CTime.Equal(b.CTime) {
 		if a.CTime.After(b.CTime) {
 			return -1 // newest first
+		}
+		return 1
+	}
+	if c := naturalCompare(a.Name, b.Name); c != 0 {
+		return c
+	}
+	return strings.Compare(a.Path, b.Path)
+}
+
+func compareByCTimeOldest(a, b Entry) int {
+	if !a.CTime.Equal(b.CTime) {
+		if a.CTime.Before(b.CTime) {
+			return -1 // oldest first
 		}
 		return 1
 	}

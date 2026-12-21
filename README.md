@@ -119,7 +119,7 @@ Command-line values override the configuration file, which overrides built-in de
 | `-h`, `--help` | — | Print help and exit. |
 | `--mode normal\|random` | `mode` | Start in ordered (`normal`) or shuffle-bag (`random`) mode. |
 | `--random` | `mode` | Shorthand for `--mode random`. Combining the two flags with conflicting values is an error. |
-| `--sort natural\|name\|modified\|ctime\|size` | `sort` | Folder sort order. `ctime` is newest inode change ("saved") time first. |
+| `--sort natural\|name\|modified\|ctime\|ctime-oldest\|size` | `sort` | Folder sort order. `ctime` is newest inode change ("saved") time first; `ctime-oldest` is oldest saved time first. |
 | `--recursive` | `recursive` | Include images in subdirectories. |
 | `--hidden` | `include_hidden` | Include hidden files and directories (names starting with `.`). |
 | `--wrap` | `wrap` | Wrap navigation at the ends of the folder (default true). Use `--wrap=false` to disable. |
@@ -143,6 +143,7 @@ spixr ~/Photos/2026                      # open a folder
 spixr ~/Photos/2026/trip.jpg             # open the folder with trip.jpg selected
 spixr --mode random --sort modified      # random order, newest modified files first
 spixr --sort ctime ~/Downloads           # newest saved/ctime files first
+spixr --sort ctime-oldest ~/Downloads    # oldest saved/ctime files first
 spixr --recursive --hidden ~/Pictures    # include subfolders and dot-files
 spixr --wrap=false --resample nearest    # stop at folder ends, crisp pixels when zoomed
 spixr --background '#000000' --fit-upscale
@@ -167,7 +168,7 @@ spixr --init-config                      # write ~/.config/spixr/config.toml
 | `Home` | First image | First in sorted order. In random mode, starts a fresh random cycle at that image. |
 | `End` | Last image | Last in sorted order. In random mode, starts a fresh random cycle at that image. |
 | `r` | Toggle random order | Shuffle-bag order; keeps the current image. |
-| `t` | Toggle ctime (saved-time) order | Switches to newest-first `ctime` order and back to the configured sort, keeping the current image and zoom. |
+| `t` | Cycle ctime (saved-time) order | Configured sort → newest-first `ctime` → oldest-first `ctime-oldest` → configured sort. Keeps the current image, zoom, and rotation. |
 | `+`, `=`, keypad `+` | Zoom in | 1.25x steps, centred on the viewport, up to 16x. |
 | `-`, keypad `-` | Zoom out | 1.25x steps; see [Zoom and pan](#zoom-and-pan). |
 | `0` | Fit to window | Shrinks large images to fit; does not upscale small images unless `fit_upscale` is enabled. |
@@ -261,18 +262,22 @@ In normal mode, `Left` and `Right` follow sorted order and wrap around at the en
 | `name` | Case-insensitive lexicographic order by file name. |
 | `modified` | Newest `mtime` first (when the file content was last written), then natural order by name. |
 | `ctime` | Newest inode change time first — typically when the file last landed or changed on disk; then natural order by name. |
+| `ctime-oldest` | Oldest inode change time first — inverse of `ctime`; ties still break by natural order. |
 | `size` | Largest file first, then natural order by name. |
 
-`ctime` is the Linux inode status-change time. It is bumped when a file is created, written, renamed over, or has metadata changed (for example `chmod`), and unlike `mtime` it is not restored by downloaders that preserve a server's `Last-Modified` timestamp. For downloaded files, newest-first `ctime` therefore usually matches save/download order, while `modified` matches the content's last-write time. Press `t` in the viewer to toggle ctime order without editing the config; see [Switching sort order with `t`](#switching-sort-order-with-t).
+`ctime` is the Linux inode status-change time. It is bumped when a file is created, written, renamed over, or has metadata changed (for example `chmod`), and unlike `mtime` it is not restored by downloaders that preserve a server's `Last-Modified` timestamp. For downloaded files, newest-first `ctime` therefore usually matches save/download order, while `modified` matches the content's last-write time. Press `t` in the viewer to cycle ctime order without editing the config; see [Switching sort order with `t`](#switching-sort-order-with-t).
 
 ### Switching sort order with `t`
 
-`t` toggles `ctime` order on and off in the same spirit as `r` toggles random order:
+`t` cycles through ctime order in the same spirit as `r` toggles random order:
 
-- **On:** the current folder is ordered by inode change time, newest first. The image you are viewing stays selected, along with its zoom and rotation. This works in both normal and random mode; in random mode a fresh shuffle cycle starts from the current image.
-- **Off:** the sequence returns to the configured `sort` order (`natural` if `sort` itself is `ctime`), still on the same image.
-- **Session scope:** the `ctime` toggle applies to the current session, including `F5` rescans and folders opened from the prompt. The config file is not modified. If `sort = "ctime"` is set in the config (or `--sort ctime` is passed), Spixr starts in ctime order and `t` toggles back to `natural`.
-- **Ordering:** newest `ctime` first, then natural filename order. Use `Home` to jump to the newest file after pressing `F5` to pick up fresh downloads.
+1. **Newest first (`ctime`):** the current folder is ordered by inode change time, newest first. The image you are viewing stays selected, along with its zoom and rotation. This works in both normal and random mode; in random mode a fresh shuffle cycle starts from the current image. Toast: `ctime order on · newest saved first`.
+2. **Oldest first (`ctime-oldest`):** pressing `t` again reverses the time direction to oldest first, still on the same image. Ties still use natural filename order, so filenames are not reversed. Toast: `ctime order reversed · oldest saved first`. (`Home` now jumps to the oldest file and `End` to the newest.)
+3. **Off:** pressing `t` again returns to the configured `sort` order for the session (`natural` if `sort` itself is `ctime` or `ctime-oldest`), still on the same image. Toast: `ctime order off · …`.
+
+- **Session scope:** the `t` cycle applies to the current session, including `F5` rescans and folders opened from the prompt. The config file is not modified. If `sort = "ctime"` or `sort = "ctime-oldest"` is set in the config (or via `--sort`), Spixr starts in that ctime order; `t` moves to the other ctime direction and then to `natural`.
+- **Info overlay:** shows `ctime order (newest saved first)` or `ctime order (oldest saved first)` while either is active.
+- **New downloads:** press `F5` to rescan, then `Home` (newest first) or `End` (oldest first) as appropriate.
 
 ## Supported formats
 
@@ -330,7 +335,7 @@ start_dir = "~/Pictures"
 # Navigation mode: "normal" or "random".
 mode = "normal"
 
-# Sort order: "natural", "name", "modified", "ctime", or "size".
+# Sort order: "natural", "name", "modified", "ctime", "ctime-oldest", or "size".
 sort = "natural"
 
 # Include images in subdirectories.
@@ -376,7 +381,7 @@ max_image_megapixels = 80
 | --- | --- | --- | --- |
 | `start_dir` | `"~/Pictures"` | Non-empty path | `~` and `~/...` expand to your home directory. The missing-default fallback to home applies only when this is left at the exact default. |
 | `mode` | `"normal"` | `"normal"`, `"random"` | Initial navigation mode. |
-| `sort` | `"natural"` | `"natural"`, `"name"`, `"modified"`, `"ctime"`, `"size"` | See [Sorting](#sorting). `t` in the viewer toggles ctime order at any time. |
+| `sort` | `"natural"` | `"natural"`, `"name"`, `"modified"`, `"ctime"`, `"ctime-oldest"`, `"size"` | See [Sorting](#sorting). `t` in the viewer cycles newest ctime → oldest ctime → configured sort. |
 | `recursive` | `false` | `true`, `false` | Scan subdirectories. |
 | `include_hidden` | `false` | `true`, `false` | Include dot-files and dot-directories. |
 | `wrap` | `true` | `true`, `false` | Wrap `Left`/`Right` at folder ends; also controls Back at the start of random history. |

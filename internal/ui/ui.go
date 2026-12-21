@@ -597,7 +597,7 @@ func (a *App) handleViewerKey(gtx layout.Context, ke key.Event) {
 		}
 	case "T":
 		if a.keyAction(ke, true) {
-			a.toggleCTimeSort()
+			a.cycleCTimeSort()
 		}
 	case "I":
 		if a.keyAction(ke, true) {
@@ -794,7 +794,9 @@ func (a *App) scanSort() string {
 func sortDisplayName(sortBy string) string {
 	switch sortBy {
 	case "ctime":
-		return "ctime order (saved time, newest first)"
+		return "ctime order (newest saved first)"
+	case "ctime-oldest":
+		return "ctime order (oldest saved first)"
 	case "modified":
 		return "modified-time order (newest first)"
 	case "size":
@@ -951,18 +953,35 @@ func (a *App) toggleRandom() {
 	}
 }
 
-// toggleCTimeSort switches between the configured sort order and ctime
-// (inode change / "saved" time) order, newest first. The current image, its
-// zoom, rotation, and random/normal mode stay selected; only the sequence
-// order changes.
-func (a *App) toggleCTimeSort() {
-	target := "ctime"
-	if a.scanSort() == "ctime" {
-		target = a.cfg.Sort
-		if target == "" || target == "ctime" {
-			target = "natural"
+// isCTimeSort reports whether sortBy is one of the ctime orderings.
+func isCTimeSort(sortBy string) bool {
+	return sortBy == "ctime" || sortBy == "ctime-oldest"
+}
+
+// nextCTimeTarget returns the next state in the t-key cycle: configured/base
+// sort -> ctime newest first -> ctime oldest first -> base sort.
+func (a *App) nextCTimeTarget() string {
+	switch a.scanSort() {
+	case "ctime":
+		return "ctime-oldest"
+	case "ctime-oldest":
+		base := a.cfg.Sort
+		if base == "" || isCTimeSort(base) {
+			base = "natural"
 		}
+		return base
+	default:
+		return "ctime"
 	}
+}
+
+// cycleCTimeSort implements the t key: it cycles from the configured/current
+// sort to ctime newest-first, then ctime oldest-first, then back to the
+// configured sort (natural when that sort is itself a ctime order). The
+// current image, its zoom, rotation, and random/normal mode stay selected;
+// only the sequence order changes.
+func (a *App) cycleCTimeSort() {
+	target := a.nextCTimeTarget()
 	opts := a.scanOptions()
 	opts.Sort = target
 	entries, err := scan.Scan(a.rootDir, opts)
@@ -989,9 +1008,12 @@ func (a *App) toggleCTimeSort() {
 		a.prefetchNeighbors()
 	}
 
-	if target == "ctime" {
+	switch target {
+	case "ctime":
 		a.setToast("ctime order on  ·  newest saved first", false, toastMedium)
-	} else {
+	case "ctime-oldest":
+		a.setToast("ctime order reversed  ·  oldest saved first", false, toastMedium)
+	default:
 		a.setToast("ctime order off  ·  "+sortDisplayName(target), false, toastMedium)
 	}
 }
