@@ -30,7 +30,7 @@ import (
 type Config struct {
 	StartDir           string `toml:"start_dir"`            // default "~/Pictures"
 	Mode               string `toml:"mode"`                 // "normal" | "random", default "normal"
-	Sort               string `toml:"sort"`                 // "natural" | "name" | "modified" | "size", default "natural"
+	Sort               string `toml:"sort"`                 // "natural" | "name" | "modified" | "ctime" | "size", default "natural"
 	Recursive          bool   `toml:"recursive"`            // default false
 	IncludeHidden      bool   `toml:"include_hidden"`       // default false
 	Wrap               bool   `toml:"wrap"`                 // default true
@@ -293,7 +293,7 @@ func normalizeMode(s string) (string, bool) {
 
 func normalizeSort(s string) (string, bool) {
 	switch s {
-	case "natural", "name", "modified", "size":
+	case "natural", "name", "modified", "ctime", "size":
 		return s, true
 	default:
 		return "", false
@@ -383,7 +383,7 @@ start_dir = "~/Pictures"
 # Navigation mode: "normal" or "random".
 mode = "normal"
 
-# Sort order: "natural", "name", "modified", or "size".
+# Sort order: "natural", "name", "modified", "ctime", or "size".
 sort = "natural"
 
 # Include images in subdirectories.

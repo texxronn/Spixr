@@ -81,7 +81,7 @@ func Parse(args []string, stderr io.Writer) (Options, error) {
 	fs.BoolVar(&showHelp, "help", false, "show help")
 	fs.StringVar(&mode, "mode", "", "navigation mode: normal or random")
 	fs.BoolVar(&random, "random", false, "alias for --mode random")
-	fs.StringVar(&sortBy, "sort", "", "sort order: natural, name, modified, or size")
+	fs.StringVar(&sortBy, "sort", "", "sort order: natural, name, modified, ctime, or size")
 	fs.BoolVar(&recursive, "recursive", false, "include images in subdirectories")
 	fs.BoolVar(&includeHidden, "hidden", false, "include hidden files and directories")
 	fs.BoolVar(&wrap, "wrap", true, "wrap around at folder ends")
@@ -287,7 +287,7 @@ OPTIONS
 
     --mode MODE             navigation mode: normal or random
     --random[=BOOL]         alias for --mode random (--random=false selects normal)
-    --sort ORDER            sort order: natural, name, modified, or size
+    --sort ORDER            sort order: natural, name, modified, ctime, or size
 
     --recursive             include images in subdirectories
     --hidden                include hidden files and directories

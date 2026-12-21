@@ -19,13 +19,14 @@ type Entry struct {
 	Name    string    // base name
 	Size    int64     // size in bytes of the target regular file
 	ModTime time.Time // modification time of the target regular file
+	CTime   time.Time // inode change time ("saved" time); equals ModTime off Linux
 }
 
 // Options controls directory traversal and result ordering for Scan.
 type Options struct {
 	Recursive     bool
 	IncludeHidden bool
-	Sort          string // "natural" | "name" | "modified" | "size"
+	Sort          string // "natural" | "name" | "modified" | "ctime" | "size"
 }
 
 // Extensions is the base set of supported image file extensions, including
@@ -63,7 +64,7 @@ func IsImageName(name string) bool {
 // When opts.Recursive is true, real subdirectories are traversed. Directory
 // symlinks encountered inside the tree are never followed, which prevents loops. Symbolic links to regular
 // files are included when their own name has a supported extension; their
-// target's size and modification time are reported. Broken or unstat-able
+// target's size, modification time, and change time are reported. Broken or unstat-able
 // entries are skipped. Unreadable subdirectories are skipped without aborting
 // the scan, while an unreadable root or a root that is not a directory is an
 // error.
@@ -131,6 +132,7 @@ func collectDir(dir string, dirEntries []os.DirEntry, opts Options, out *[]Entry
 					Name:    name,
 					Size:    targetInfo.Size(),
 					ModTime: targetInfo.ModTime(),
+					CTime:   infoCTime(targetInfo),
 				})
 			}
 			continue
@@ -151,6 +153,7 @@ func collectDir(dir string, dirEntries []os.DirEntry, opts Options, out *[]Entry
 			Name:    name,
 			Size:    info.Size(),
 			ModTime: info.ModTime(),
+			CTime:   infoCTime(info),
 		})
 	}
 
@@ -196,6 +199,7 @@ func EntryForFile(path string) (Entry, error) {
 		Name:    name,
 		Size:    info.Size(),
 		ModTime: info.ModTime(),
+		CTime:   infoCTime(info),
 	}, nil
 }
 
@@ -214,6 +218,10 @@ func sortEntries(entries []Entry, sortBy string) {
 	case "modified":
 		sort.SliceStable(entries, func(i, j int) bool {
 			return compareByModified(entries[i], entries[j]) < 0
+		})
+	case "ctime":
+		sort.SliceStable(entries, func(i, j int) bool {
+			return compareByCTime(entries[i], entries[j]) < 0
 		})
 	case "size":
 		sort.SliceStable(entries, func(i, j int) bool {
@@ -247,6 +255,19 @@ func compareByName(a, b Entry) int {
 func compareByModified(a, b Entry) int {
 	if !a.ModTime.Equal(b.ModTime) {
 		if a.ModTime.After(b.ModTime) {
+			return -1 // newest first
+		}
+		return 1
+	}
+	if c := naturalCompare(a.Name, b.Name); c != 0 {
+		return c
+	}
+	return strings.Compare(a.Path, b.Path)
+}
+
+func compareByCTime(a, b Entry) int {
+	if !a.CTime.Equal(b.CTime) {
+		if a.CTime.After(b.CTime) {
 			return -1 // newest first
 		}
 		return 1

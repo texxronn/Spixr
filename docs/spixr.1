@@ -109,7 +109,7 @@ and
 .B \-\-random
 with conflicting values is a usage error (exit status 2).
 .TP
-\fB\-\-sort\fR \fInatural\fR|\fIname\fR|\fImodified\fR|\fIsize\fR
+\fB\-\-sort\fR \fInatural\fR|\fIname\fR|\fImodified\fR|\fIctime\fR|\fIsize\fR
 Folder sort order. Corresponds to the
 .B sort
 configuration key. Default: \fInatural\fR. See
@@ -244,6 +244,32 @@ fresh bag with the current image as its first item; turning it off returns
 to sorted order with the current image selected at its sorted position.
 Starting in random mode opens a random image first.
 .TP
+\fBt\fR
+Toggle ctime (saved-time) order on and off, keeping the current image, its
+zoom, and its rotation. Turning it on orders the current folder by inode
+change time (ctime), newest first, with natural filename order breaking
+ties; this is typically the order in which downloaded files last landed or
+changed on disk, even when a downloader restored the server's modification
+time. Turning it off restores the configured
+.B sort
+order (or
+.I natural
+when
+.B sort
+itself is
+.IR ctime ).
+The toggle applies for the rest of the session, including
+.B F5
+rescans and folders opened from the prompt; the config file is not modified.
+With
+.B sort = "ctime"
+or
+.B \-\-sort ctime
+Spixr starts in ctime order and
+.B t
+toggles back to
+.IR natural .
+.TP
 \fB+\fR, \fB=\fR, keypad \fB+\fR
 Zoom in 1.25x steps from the current scale, anchored on the viewport centre
 so the middle of the view stays in place, up to a maximum of 16x.
@@ -263,11 +289,13 @@ itself is at or below 1:1 (a large image), zooming out still lands back in
 Fit.
 .TP
 \fB0\fR
-Fit to window: scale the image to the largest size that fits the window.
-Small images are not upscaled unless
+Fit to window: leave any zoom mode and scale the image to the largest size
+that fits the window. Small images are not upscaled unless
 .B fit_upscale
 is true. Fit is recalculated when the window is resized or the image is
-rotated.
+rotated. In fullscreen,
+.B 0
+returns to Fit without leaving fullscreen; double-clicking does the same.
 .TP
 \fB1\fR
 Actual pixels (1:1): one image pixel per physical display pixel,
@@ -306,7 +334,11 @@ Toggle fullscreen.
 \fBEsc\fR
 Close an open overlay first: if the folder prompt is open it is cancelled,
 and if the help overlay is open only the help overlay is closed. Otherwise,
-leave fullscreen if fullscreen is active. With no overlay open and not in
+leave fullscreen if fullscreen is active. Leaving fullscreen with
+.B Esc
+does not change the zoom mode; press
+.B 0
+or double-click to return to Fit. With no overlay open and not in
 fullscreen,
 .B Esc
 does nothing.
@@ -473,8 +505,10 @@ is an error.
 Navigation mode: \fI"normal"\fR or \fI"random"\fR.
 .TP
 \fBsort\fR = \fI"natural"\fR
-Sort order: \fI"natural"\fR, \fI"name"\fR, \fI"modified"\fR, or
-\fI"size"\fR.
+Sort order: \fI"natural"\fR, \fI"name"\fR, \fI"modified"\fR,
+\fI"ctime"\fR, or \fI"size"\fR. In the viewer,
+.B t
+toggles ctime order on and off.
 .TP
 \fBrecursive\fR = \fIfalse\fR
 Include images in subdirectories.
@@ -531,7 +565,15 @@ Leading zeros, letter case, and finally the full path break ties.
 Case-insensitive lexicographic order by file name.
 .TP
 \fImodified\fR
-Newest first, then natural order by name.
+Newest modification time (mtime, last content write) first, then natural
+order by name.
+.TP
+\fIctime\fR
+Newest inode change time (ctime) first, then natural order by name. ctime
+is updated when a file is created, written, renamed over, or has metadata
+changed, and is not restored by downloaders that preserve a server's
+Last-Modified timestamp, so this order usually matches when downloaded
+files were saved to disk.
 .TP
 \fIsize\fR
 Largest file first, then natural order by name.
@@ -642,6 +684,7 @@ spixr                                 # open ~/Pictures
 spixr ~/Photos/2026                   # open a folder
 spixr ~/Photos/2026/trip.jpg          # open folder, select trip.jpg
 spixr --mode random --sort modified   # random order, newest first
+spixr --sort ctime ~/Downloads        # newest saved/ctime first
 spixr --recursive --hidden ~/Pictures # include subfolders and dot-files
 spixr --wrap=false --resample nearest # stop at ends, crisp when zoomed
 spixr --background '#000000' --fit-upscale

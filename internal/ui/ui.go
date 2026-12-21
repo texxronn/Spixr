@@ -83,11 +83,12 @@ type App struct {
 	bg     color.NRGBA
 	shaper *text.Shaper
 
-	rootDir string
-	seq     *sequence.Sequence
-	ld      *loader.Loader
-	results chan loader.Result
-	done    chan struct{}
+	rootDir     string
+	currentSort string
+	seq         *sequence.Sequence
+	ld          *loader.Loader
+	results     chan loader.Result
+	done        chan struct{}
 
 	view      view.State
 	rotations map[string]int
@@ -164,6 +165,10 @@ func newApp(w *app.Window, opts Options) *App {
 		pxPerDp:     1,
 	}
 	a.shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
+	a.currentSort = a.cfg.Sort
+	if a.currentSort == "" {
+		a.currentSort = "natural"
+	}
 
 	mode := sequence.Ordered
 	if a.cfg.Mode == "random" {
@@ -590,6 +595,10 @@ func (a *App) handleViewerKey(gtx layout.Context, ke key.Event) {
 		if a.keyAction(ke, true) {
 			a.toggleRandom()
 		}
+	case "T":
+		if a.keyAction(ke, true) {
+			a.toggleCTimeSort()
+		}
 	case "I":
 		if a.keyAction(ke, true) {
 			a.infoOn = !a.infoOn
@@ -766,9 +775,35 @@ func (a *App) orderDescription() string {
 		return fmt.Sprintf("Random order  ·  %s", imageCount(n))
 	}
 	if idx >= 0 {
-		return fmt.Sprintf("Image %d of %d  ·  normal order", idx+1, n)
+		return fmt.Sprintf("Image %d of %d  ·  %s", idx+1, n, sortDisplayName(a.scanSort()))
 	}
 	return "No image"
+}
+
+// scanSort returns the effective sort order of the current sequence.
+func (a *App) scanSort() string {
+	if a.currentSort != "" {
+		return a.currentSort
+	}
+	if a.cfg.Sort != "" {
+		return a.cfg.Sort
+	}
+	return "natural"
+}
+
+func sortDisplayName(sortBy string) string {
+	switch sortBy {
+	case "ctime":
+		return "ctime order (saved time, newest first)"
+	case "modified":
+		return "modified-time order (newest first)"
+	case "size":
+		return "size order (largest first)"
+	case "name":
+		return "name order"
+	default:
+		return "natural order"
+	}
 }
 
 func (a *App) zoomPercent(winW, winH int) int {
@@ -913,6 +948,51 @@ func (a *App) toggleRandom() {
 	}
 	if a.pendingToken != 0 && !a.allFailed {
 		a.prefetchNeighbors()
+	}
+}
+
+// toggleCTimeSort switches between the configured sort order and ctime
+// (inode change / "saved" time) order, newest first. The current image, its
+// zoom, rotation, and random/normal mode stay selected; only the sequence
+// order changes.
+func (a *App) toggleCTimeSort() {
+	target := "ctime"
+	if a.scanSort() == "ctime" {
+		target = a.cfg.Sort
+		if target == "" || target == "ctime" {
+			target = "natural"
+		}
+	}
+	opts := a.scanOptions()
+	opts.Sort = target
+	entries, err := scan.Scan(a.rootDir, opts)
+	if err != nil {
+		a.setToast(fmt.Sprintf("Sort change failed  —  %v", err), true, toastLong)
+		return
+	}
+
+	hadCurrent := a.currentPath != ""
+	wasAllFailed := a.allFailed
+	a.currentSort = target
+	a.seq.Update(entries)
+	a.resetPointerGesture()
+
+	switch {
+	case a.seq.Len() == 0:
+		a.clearCurrentState()
+	case !wasAllFailed && !hadCurrent:
+		// The viewer was showing the empty state; show an image if one appeared.
+		if entry, ok := a.seq.Current(); ok {
+			a.showEntry(entry, 1, false)
+		}
+	case !a.allFailed && a.pendingToken != 0:
+		a.prefetchNeighbors()
+	}
+
+	if target == "ctime" {
+		a.setToast("ctime order on  ·  newest saved first", false, toastMedium)
+	} else {
+		a.setToast("ctime order off  ·  "+sortDisplayName(target), false, toastMedium)
 	}
 }
 
@@ -1138,7 +1218,7 @@ func (a *App) scanOptions() scan.Options {
 	return scan.Options{
 		Recursive:     a.cfg.Recursive,
 		IncludeHidden: a.cfg.IncludeHidden,
-		Sort:          a.cfg.Sort,
+		Sort:          a.scanSort(),
 	}
 }
 

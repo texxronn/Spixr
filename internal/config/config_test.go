@@ -393,7 +393,7 @@ func TestValidateEnums(t *testing.T) {
 			name:    "sort",
 			key:     "sort",
 			def:     "natural",
-			valid:   []string{"natural", "name", "modified", "size"},
+			valid:   []string{"natural", "name", "modified", "ctime", "size"},
 			invalid: []string{"", "Natural", "date", "bogus"},
 			get:     func(c config.Config) string { return c.Sort },
 			set:     func(c *config.Config, v string) { c.Sort = v },
