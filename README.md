@@ -580,13 +580,23 @@ Spixr is designed to stay small and responsive on large folders and large images
 | `packaging/` | Freedesktop desktop entry (`spixr.desktop`) and systemd user unit template for headless mode (`spixr.service`). |
 | `assets/` | Application icon (`spixr.svg`). |
 | `docs/` | Manual page (`spixr.1`) and headless web mode guide (`headless.md`). |
+| `ROADMAP.md` | Planned feature requests (Browse mode, Wayland native mode) with design notes and TODO checklists. |
 | `Makefile` | Convenience targets: `build`, `web`, `test`, `race`, `vet`, `install`, `uninstall`, `clean`. |
 
 ## Roadmap and non-goals
 
+### Planned feature requests
+
+Detailed requirements, design notes, and TODO checklists live in [ROADMAP.md](ROADMAP.md):
+
+- **Browse mode** — keyboard-first grid/thumbnail browser for desktop and headless web, with a bounded memory-only thumbnail cache, virtualised rendering, and the same sort/random/ctime order semantics.
+- **Wayland native mode** — native Wayland by default with true physical-pixel 1:1 and Fit support under fractional scaling (125%, 150%, …), removing the XWayland preference while keeping X11 as fallback.
+
+### v1 non-goals
+
 Spixr 1.0 is deliberately narrow. The following are out of scope for v1:
 
-- A grid or thumbnail browser
+- A grid or thumbnail browser (planned — see [ROADMAP.md](ROADMAP.md))
 - Slideshows or autoplay
 - Editing, saving, or deleting images (including delete-to-trash)
 - Image formats beyond JPEG, PNG, WebP, BMP, TIFF, and GIF
