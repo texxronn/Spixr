@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -43,12 +44,19 @@ func TestDefault(t *testing.T) {
 		DecodeWorkers:      1,
 		MemoryBudgetMB:     64,
 		MaxImageMegapixels: 80,
+		Web: config.WebConfig{
+			Mode:      "token",
+			Bind:      "127.0.0.1",
+			Port:      7749,
+			PublicURL: "",
+			Roots:     nil,
+		},
 	}
 	got := config.Default()
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Default() = %+v, want %+v", got, want)
 	}
-	if again := config.Default(); again != want {
+	if again := config.Default(); !reflect.DeepEqual(again, want) {
 		t.Fatalf("second Default() = %+v, want %+v", again, want)
 	}
 }
@@ -73,7 +81,7 @@ func TestDefaultTOMLParsesToDefault(t *testing.T) {
 	if undecoded := md.Undecoded(); len(undecoded) != 0 {
 		t.Errorf("DefaultTOML() has undecoded keys: %v", undecoded)
 	}
-	if want := config.Default(); decoded != want {
+	if want := config.Default(); !reflect.DeepEqual(decoded, want) {
 		t.Errorf("decoded DefaultTOML() = %+v, want %+v", decoded, want)
 	}
 
@@ -87,8 +95,28 @@ func TestDefaultTOMLParsesToDefault(t *testing.T) {
 	if len(warnings) != 0 {
 		t.Errorf("Load(DefaultTOML file) warnings = %v, want none", warnings)
 	}
-	if want := config.Default(); got != want {
+	if want := config.Default(); !reflect.DeepEqual(got, want) {
 		t.Errorf("Load(DefaultTOML file) = %+v, want %+v", got, want)
+	}
+}
+
+func TestDefaultTOMLWebBlock(t *testing.T) {
+	const webBlock = `# Headless web mode (spixr --headless). See docs/headless.md.
+[web]
+# Authentication: "token" (one-time URL) or "open" (persistent URL, no auth).
+mode = "token"
+# Interface/IP and port for the built-in HTTP server.
+bind = "127.0.0.1"
+port = 7749
+# Public base URL printed when running behind Caddy/Tailscale (optional).
+public_url = ""
+# Folders web clients may browse; empty means only the startup folder.
+# Supports "~" and "~/...".
+# roots = ["~/Pictures", "~/Downloads"]
+`
+	text := config.DefaultTOML()
+	if !strings.HasSuffix(text, "\n\n"+webBlock) {
+		t.Errorf("DefaultTOML() does not end with a blank line followed by the exact [web] block:\n%s", text)
 	}
 }
 
@@ -142,7 +170,7 @@ func TestLoadMissing(t *testing.T) {
 		if len(warnings) != 0 {
 			t.Errorf("Load(\"\") warnings = %v, want none", warnings)
 		}
-		if want := config.Default(); got != want {
+		if want := config.Default(); !reflect.DeepEqual(got, want) {
 			t.Errorf("Load(\"\") = %+v, want %+v", got, want)
 		}
 	})
@@ -162,7 +190,7 @@ func TestLoadMissing(t *testing.T) {
 		if len(warnings) != 0 {
 			t.Errorf("warnings = %v, want none", warnings)
 		}
-		if want := config.Default(); got != want {
+		if want := config.Default(); !reflect.DeepEqual(got, want) {
 			t.Errorf("config = %+v, want defaults %+v", got, want)
 		}
 	})
@@ -210,8 +238,15 @@ max_image_megapixels = 1000
 		DecodeWorkers:      4,
 		MemoryBudgetMB:     4096,
 		MaxImageMegapixels: 1000,
+		Web: config.WebConfig{
+			Mode:      "token",
+			Bind:      "127.0.0.1",
+			Port:      7749,
+			PublicURL: "",
+			Roots:     nil,
+		},
 	}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Load() = %+v, want %+v", got, want)
 	}
 
@@ -227,7 +262,7 @@ max_image_megapixels = 1000
 	want = config.Default()
 	want.Mode = "random"
 	want.PrefetchCount = 3
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Load(partial) = %+v, want %+v", got, want)
 	}
 }
@@ -253,7 +288,7 @@ background = "not-a-colour"
 	if len(vw) != 3 {
 		t.Errorf("Validate() warnings = %v, want 3", vw)
 	}
-	if want := config.Default(); fixed != want {
+	if want := config.Default(); !reflect.DeepEqual(fixed, want) {
 		t.Errorf("Validate(loaded) = %+v, want defaults %+v", fixed, want)
 	}
 }
@@ -285,7 +320,7 @@ func TestLoadErrors(t *testing.T) {
 			if len(warnings) != 0 {
 				t.Errorf("warnings = %v, want none", warnings)
 			}
-			if want := config.Default(); got != want {
+			if want := config.Default(); !reflect.DeepEqual(got, want) {
 				t.Errorf("config on error = %+v, want defaults %+v", got, want)
 			}
 		})
@@ -350,6 +385,17 @@ func TestLoadUnknownKeys(t *testing.T) {
 			name:     "no unknown keys",
 			content:  "mode = \"random\"\n",
 			warnings: nil,
+		},
+		{
+			name:     "unknown key in web table reports full path",
+			content:  "[web]\nmode = \"open\"\nbogus = true\n",
+			warnings: []string{`unknown config key "web.bogus"`},
+			check: func(t *testing.T, cfg config.Config) {
+				t.Helper()
+				if cfg.Web.Mode != "open" {
+					t.Errorf("Web.Mode = %q, want open", cfg.Web.Mode)
+				}
+			},
 		},
 	}
 	for _, tt := range tests {
@@ -469,7 +515,7 @@ func TestValidateBackground(t *testing.T) {
 			}
 			want := cfg
 			want.Background = tt.want
-			if got != want {
+			if !reflect.DeepEqual(got, want) {
 				t.Errorf("Validate() = %+v, want %+v", got, want)
 			}
 		})
@@ -631,7 +677,7 @@ func TestValidateMultipleInvalidFields(t *testing.T) {
 	cfg.MaxImageMegapixels = 1001
 
 	got, warnings := config.Validate(cfg)
-	if want := config.Default(); got != want {
+	if want := config.Default(); !reflect.DeepEqual(got, want) {
 		t.Errorf("Validate() = %+v, want defaults %+v", got, want)
 	}
 	if len(warnings) != 9 {
@@ -661,7 +707,7 @@ func TestValidateLeavesBoolsAlone(t *testing.T) {
 	if len(warnings) != 0 {
 		t.Errorf("warnings = %v, want none", warnings)
 	}
-	if got != cfg {
+	if !reflect.DeepEqual(got, cfg) {
 		t.Errorf("Validate() = %+v, want %+v", got, cfg)
 	}
 }
@@ -672,13 +718,13 @@ func TestValidateDoesNotAliasOrMutateInput(t *testing.T) {
 	original := cfg
 
 	got, warnings := config.Validate(cfg)
-	if cfg != original {
+	if !reflect.DeepEqual(cfg, original) {
 		t.Errorf("Validate() mutated its input: %+v", cfg)
 	}
 	if len(warnings) != 1 {
 		t.Fatalf("warnings = %v, want 1", warnings)
 	}
-	if got != config.Default() {
+	if !reflect.DeepEqual(got, config.Default()) {
 		t.Errorf("Validate() = %+v, want defaults", got)
 	}
 }
@@ -701,6 +747,11 @@ func TestApplyAllOverrides(t *testing.T) {
 		DecodeWorkers:      ptr(4),
 		MemoryBudgetMB:     ptr(4096),
 		MaxImageMegapixels: ptr(1000),
+		WebMode:            ptr("open"),
+		WebBind:            ptr("0.0.0.0"),
+		WebPort:            ptr(8080),
+		WebPublicURL:       ptr("https://photos.example.com/"),
+		WebRoots:           ptr([]string{"~/Pictures", "/srv/photos"}),
 	}
 	got, warnings := config.Apply(base, ov)
 	if len(warnings) != 0 {
@@ -722,8 +773,15 @@ func TestApplyAllOverrides(t *testing.T) {
 		DecodeWorkers:      4,
 		MemoryBudgetMB:     4096,
 		MaxImageMegapixels: 1000,
+		Web: config.WebConfig{
+			Mode:      "open",
+			Bind:      "0.0.0.0",
+			Port:      8080,
+			PublicURL: "https://photos.example.com",
+			Roots:     []string{"~/Pictures", "/srv/photos"},
+		},
 	}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Apply() = %+v, want %+v", got, want)
 	}
 }
@@ -755,7 +813,7 @@ func TestApplyBooleanOverridesExplicitFalse(t *testing.T) {
 	want.FullscreenOnStart = false
 	want.FitUpscale = false
 	want.ShowInfo = false
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Apply() = %+v, want %+v", got, want)
 	}
 
@@ -778,7 +836,7 @@ func TestApplyBooleanOverridesExplicitFalse(t *testing.T) {
 	want.FullscreenOnStart = true
 	want.FitUpscale = true
 	want.ShowInfo = true
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Apply() = %+v, want %+v", got, want)
 	}
 }
@@ -800,6 +858,13 @@ func TestApplyPartialOverridePreservesBase(t *testing.T) {
 		DecodeWorkers:      2,
 		MemoryBudgetMB:     512,
 		MaxImageMegapixels: 40,
+		Web: config.WebConfig{
+			Mode:      "open",
+			Bind:      "10.0.0.1",
+			Port:      9000,
+			PublicURL: "https://photos.example.com",
+			Roots:     []string{"~/Pictures"},
+		},
 	}
 	got, warnings := config.Apply(base, config.Overrides{Sort: ptr("size")})
 	if len(warnings) != 0 {
@@ -807,7 +872,7 @@ func TestApplyPartialOverridePreservesBase(t *testing.T) {
 	}
 	want := base
 	want.Sort = "size"
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Apply() = %+v, want %+v", got, want)
 	}
 }
@@ -820,7 +885,7 @@ func TestApplyEqualsValidateWithoutOverrides(t *testing.T) {
 
 	fromValidate, validateWarnings := config.Validate(base)
 	fromApply, applyWarnings := config.Apply(base, config.Overrides{})
-	if fromApply != fromValidate {
+	if !reflect.DeepEqual(fromApply, fromValidate) {
 		t.Errorf("Apply(no overrides) = %+v, Validate = %+v", fromApply, fromValidate)
 	}
 	if !slices.Equal(applyWarnings, validateWarnings) {
@@ -1090,7 +1155,7 @@ func TestApplyDoesNotMutateInputs(t *testing.T) {
 	if len(warnings) != 0 {
 		t.Errorf("warnings = %v, want none", warnings)
 	}
-	if base != baseSnapshot {
+	if !reflect.DeepEqual(base, baseSnapshot) {
 		t.Errorf("Apply() mutated base: %+v", base)
 	}
 	if ov.Mode != ovSnapshot.Mode || ov.PrefetchCount != ovSnapshot.PrefetchCount || *ov.Mode != "random" || *ov.PrefetchCount != 3 {
@@ -1196,7 +1261,7 @@ func TestWriteDefault(t *testing.T) {
 	if len(warnings) != 0 {
 		t.Errorf("warnings = %v, want none", warnings)
 	}
-	if want := config.Default(); cfg != want {
+	if want := config.Default(); !reflect.DeepEqual(cfg, want) {
 		t.Errorf("Load(written config) = %+v, want %+v", cfg, want)
 	}
 }
@@ -1255,5 +1320,533 @@ func TestWarningMessagesAreStable(t *testing.T) {
 	want := []string{`invalid mode "weird" in config: using default "normal"`}
 	if !slices.Equal(warnings, want) {
 		t.Errorf("warnings = %q, want %q", warnings, want)
+	}
+}
+
+func TestLoadWebTable(t *testing.T) {
+	dir := t.TempDir()
+	path := writeFile(t, dir, "config.toml", `
+[web]
+mode = "open"
+bind = "0.0.0.0"
+port = 8080
+public_url = "https://photos.example.com/"
+roots = ["~/Pictures", "/srv/photos"]
+`)
+	got, warnings, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("Load(): %v", err)
+	}
+	if len(warnings) != 0 {
+		t.Errorf("Load() warnings = %v, want none", warnings)
+	}
+	if got.Web.Mode != "open" || got.Web.Bind != "0.0.0.0" || got.Web.Port != 8080 {
+		t.Errorf("Load() Web = %+v, want mode open, bind 0.0.0.0, port 8080", got.Web)
+	}
+	if got.Web.PublicURL != "https://photos.example.com/" {
+		t.Errorf("Load() Web.PublicURL = %q, want raw value preserved", got.Web.PublicURL)
+	}
+	if want := []string{"~/Pictures", "/srv/photos"}; !slices.Equal(got.Web.Roots, want) {
+		t.Errorf("Load() Web.Roots = %q, want %q", got.Web.Roots, want)
+	}
+
+	// A partial [web] table keeps omitted defaults.
+	partial := writeFile(t, dir, "partial.toml", "[web]\nport = 9000\n")
+	got, warnings, err = config.Load(partial)
+	if err != nil {
+		t.Fatalf("Load(partial): %v", err)
+	}
+	if len(warnings) != 0 {
+		t.Errorf("Load(partial) warnings = %v, want none", warnings)
+	}
+	want := config.Default()
+	want.Web.Port = 9000
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Load(partial) = %+v, want %+v", got, want)
+	}
+}
+
+func TestValidateWebMode(t *testing.T) {
+	valid := []struct{ in, want string }{
+		{"token", "token"},
+		{"open", "open"},
+		{" token ", "token"},
+		{" open ", "open"},
+	}
+	for _, tt := range valid {
+		t.Run("valid/"+tt.in, func(t *testing.T) {
+			cfg := config.Default()
+			cfg.Web.Mode = tt.in
+			got, warnings := config.Validate(cfg)
+			if len(warnings) != 0 {
+				t.Errorf("warnings = %v, want none", warnings)
+			}
+			if got.Web.Mode != tt.want {
+				t.Errorf("Web.Mode = %q, want %q", got.Web.Mode, tt.want)
+			}
+		})
+	}
+
+	for _, in := range []string{"", "Token", "OPEN", "bogus", "token open"} {
+		t.Run("invalid/"+in, func(t *testing.T) {
+			cfg := config.Default()
+			cfg.Web.Mode = in
+			got, warnings := config.Validate(cfg)
+			if got.Web.Mode != "token" {
+				t.Errorf("Web.Mode = %q, want default token", got.Web.Mode)
+			}
+			if len(warnings) != 1 {
+				t.Fatalf("warnings = %v, want exactly 1", warnings)
+			}
+			w := warnings[0]
+			for _, sub := range []string{"web.mode", "using default", `"token"`, "in config"} {
+				if !strings.Contains(w, sub) {
+					t.Errorf("warning %q does not contain %q", w, sub)
+				}
+			}
+		})
+	}
+}
+
+func TestValidateWebBind(t *testing.T) {
+	valid := []struct{ in, want string }{
+		{"127.0.0.1", "127.0.0.1"},
+		{" 127.0.0.1 ", "127.0.0.1"},
+		{"0.0.0.0", "0.0.0.0"},
+		{"::1", "::1"},
+		{"::", "::"},
+		{"2001:db8::1", "2001:db8::1"},
+		{"localhost", "localhost"},
+		{"my-host.example.com", "my-host.example.com"},
+		{"HOST123", "HOST123"},
+	}
+	for _, tt := range valid {
+		t.Run("valid/"+tt.in, func(t *testing.T) {
+			cfg := config.Default()
+			cfg.Web.Bind = tt.in
+			got, warnings := config.Validate(cfg)
+			if len(warnings) != 0 {
+				t.Errorf("warnings = %v, want none", warnings)
+			}
+			if got.Web.Bind != tt.want {
+				t.Errorf("Web.Bind = %q, want %q", got.Web.Bind, tt.want)
+			}
+		})
+	}
+
+	invalid := []string{
+		"",
+		"   ",
+		"localhost:7749",
+		"127.0.0.1:7749",
+		"[::1]",
+		"http://localhost",
+		"bad host",
+		"host_name",
+		"-bad.example",
+		"bad-.example",
+		"a..b",
+		".example",
+		"example.",
+		"host/path",
+		"fe80::1%lo",
+	}
+	for _, in := range invalid {
+		t.Run("invalid/"+in, func(t *testing.T) {
+			cfg := config.Default()
+			cfg.Web.Bind = in
+			got, warnings := config.Validate(cfg)
+			if got.Web.Bind != "127.0.0.1" {
+				t.Errorf("Web.Bind = %q, want default 127.0.0.1", got.Web.Bind)
+			}
+			if len(warnings) != 1 {
+				t.Fatalf("warnings = %v, want exactly 1", warnings)
+			}
+			w := warnings[0]
+			for _, sub := range []string{"web.bind", "using default", `"127.0.0.1"`, "in config"} {
+				if !strings.Contains(w, sub) {
+					t.Errorf("warning %q does not contain %q", w, sub)
+				}
+			}
+		})
+	}
+}
+
+func TestValidateWebPort(t *testing.T) {
+	for _, v := range []int{1, 7749, 65535} {
+		t.Run("valid", func(t *testing.T) {
+			cfg := config.Default()
+			cfg.Web.Port = v
+			got, warnings := config.Validate(cfg)
+			if len(warnings) != 0 {
+				t.Errorf("warnings = %v, want none", warnings)
+			}
+			if got.Web.Port != v {
+				t.Errorf("Web.Port = %d, want %d", got.Web.Port, v)
+			}
+		})
+	}
+	for _, v := range []int{0, -1, 65536, 100000} {
+		t.Run("invalid", func(t *testing.T) {
+			cfg := config.Default()
+			cfg.Web.Port = v
+			got, warnings := config.Validate(cfg)
+			if got.Web.Port != 7749 {
+				t.Errorf("Web.Port = %d, want default 7749", got.Web.Port)
+			}
+			if len(warnings) != 1 {
+				t.Fatalf("warnings = %v, want exactly 1", warnings)
+			}
+			w := warnings[0]
+			for _, sub := range []string{"web.port", "using default", "7749", "in config"} {
+				if !strings.Contains(w, sub) {
+					t.Errorf("warning %q does not contain %q", w, sub)
+				}
+			}
+		})
+	}
+}
+
+func TestValidateWebPublicURL(t *testing.T) {
+	valid := []struct{ in, want string }{
+		{"", ""},
+		{"   ", ""},
+		{"http://example.com", "http://example.com"},
+		{"https://example.com/", "https://example.com"},
+		{"https://example.com///", "https://example.com"},
+		{"http://127.0.0.1:7749/", "http://127.0.0.1:7749"},
+		{"https://example.com/spixr/", "https://example.com/spixr"},
+		{" https://example.com/ ", "https://example.com"},
+		{"http://[::1]:7749/", "http://[::1]:7749"},
+	}
+	for _, tt := range valid {
+		t.Run("valid/"+tt.in, func(t *testing.T) {
+			cfg := config.Default()
+			cfg.Web.PublicURL = tt.in
+			got, warnings := config.Validate(cfg)
+			if len(warnings) != 0 {
+				t.Errorf("warnings = %v, want none", warnings)
+			}
+			if got.Web.PublicURL != tt.want {
+				t.Errorf("Web.PublicURL = %q, want %q", got.Web.PublicURL, tt.want)
+			}
+		})
+	}
+
+	invalid := []string{
+		"example.com",
+		"ftp://example.com",
+		"http://",
+		"https:///path",
+		"http://:8080",
+		"http://example.com?x=1",
+		"http://example.com/?x=1",
+		"http://example.com/#frag",
+		"http://example.com#frag",
+		"http://example.com?",
+		"http://example.com#",
+		"not a url",
+		"http://exa mple.com",
+	}
+	for _, in := range invalid {
+		t.Run("invalid/"+in, func(t *testing.T) {
+			cfg := config.Default()
+			cfg.Web.PublicURL = in
+			got, warnings := config.Validate(cfg)
+			if got.Web.PublicURL != "" {
+				t.Errorf("Web.PublicURL = %q, want empty default", got.Web.PublicURL)
+			}
+			if len(warnings) != 1 {
+				t.Fatalf("warnings = %v, want exactly 1", warnings)
+			}
+			w := warnings[0]
+			for _, sub := range []string{"web.public_url", "using default", "in config"} {
+				if !strings.Contains(w, sub) {
+					t.Errorf("warning %q does not contain %q", w, sub)
+				}
+			}
+		})
+	}
+}
+
+func TestValidateWebRoots(t *testing.T) {
+	t.Run("trims and preserves order", func(t *testing.T) {
+		cfg := config.Default()
+		cfg.Web.Roots = []string{" ~/Pictures ", "/srv/photos", "~", "relative/dir"}
+		got, warnings := config.Validate(cfg)
+		if len(warnings) != 0 {
+			t.Errorf("warnings = %v, want none", warnings)
+		}
+		want := []string{"~/Pictures", "/srv/photos", "~", "relative/dir"}
+		if !slices.Equal(got.Web.Roots, want) {
+			t.Errorf("Web.Roots = %q, want %q", got.Web.Roots, want)
+		}
+		if cfg.Web.Roots[0] != " ~/Pictures " {
+			t.Errorf("Validate() mutated input roots: %q", cfg.Web.Roots)
+		}
+		got.Web.Roots[0] = "/changed"
+		if cfg.Web.Roots[0] != " ~/Pictures " {
+			t.Errorf("Validate() aliased input roots: %q", cfg.Web.Roots)
+		}
+	})
+
+	t.Run("drops empty and NUL entries", func(t *testing.T) {
+		cfg := config.Default()
+		cfg.Web.Roots = []string{"", "   ", "/ok", "bad\x00path", "~/Pics"}
+		got, warnings := config.Validate(cfg)
+		want := []string{"/ok", "~/Pics"}
+		if !slices.Equal(got.Web.Roots, want) {
+			t.Errorf("Web.Roots = %q, want %q", got.Web.Roots, want)
+		}
+		if len(warnings) != 3 {
+			t.Fatalf("warnings = %v, want 3", warnings)
+		}
+		for _, w := range warnings {
+			if !strings.Contains(w, "web.roots") || !strings.Contains(w, "ignoring") {
+				t.Errorf("warning %q does not mention web.roots and ignoring", w)
+			}
+		}
+		if !strings.Contains(warnings[0], "empty path") || !strings.Contains(warnings[1], "empty path") {
+			t.Errorf("warnings = %v, want empty-path warnings first", warnings)
+		}
+		if !strings.Contains(warnings[2], "NUL") {
+			t.Errorf("warning = %q, want NUL warning", warnings[2])
+		}
+	})
+
+	t.Run("all invalid yields nil", func(t *testing.T) {
+		cfg := config.Default()
+		cfg.Web.Roots = []string{"", "  "}
+		got, warnings := config.Validate(cfg)
+		if len(got.Web.Roots) != 0 {
+			t.Errorf("Web.Roots = %q, want empty", got.Web.Roots)
+		}
+		if len(warnings) != 2 {
+			t.Errorf("warnings = %v, want 2", warnings)
+		}
+	})
+
+	t.Run("empty list valid", func(t *testing.T) {
+		cfg := config.Default()
+		cfg.Web.Roots = []string{}
+		got, warnings := config.Validate(cfg)
+		if len(warnings) != 0 {
+			t.Errorf("warnings = %v, want none", warnings)
+		}
+		if len(got.Web.Roots) != 0 {
+			t.Errorf("Web.Roots = %q, want empty", got.Web.Roots)
+		}
+	})
+}
+
+func TestApplyWebInvalidOverrideFallsBackToValidBase(t *testing.T) {
+	tests := []struct {
+		name     string
+		mutate   func(*config.Config, *config.Overrides)
+		get      func(config.Config) any
+		want     any
+		contains []string
+	}{
+		{
+			name: "mode",
+			mutate: func(b *config.Config, o *config.Overrides) {
+				b.Web.Mode = "open"
+				o.WebMode = ptr("weird")
+			},
+			get:      func(c config.Config) any { return c.Web.Mode },
+			want:     "open",
+			contains: []string{"--headless", `"weird"`, "using config value", `"open"`},
+		},
+		{
+			name: "bind",
+			mutate: func(b *config.Config, o *config.Overrides) {
+				b.Web.Bind = "0.0.0.0"
+				o.WebBind = ptr("bad bind")
+			},
+			get:      func(c config.Config) any { return c.Web.Bind },
+			want:     "0.0.0.0",
+			contains: []string{"--web-bind", `"bad bind"`, "using config value", `"0.0.0.0"`},
+		},
+		{
+			name: "port",
+			mutate: func(b *config.Config, o *config.Overrides) {
+				b.Web.Port = 9000
+				o.WebPort = ptr(0)
+			},
+			get:      func(c config.Config) any { return c.Web.Port },
+			want:     9000,
+			contains: []string{"--web-port", "0", "using config value", "9000"},
+		},
+		{
+			name: "public_url",
+			mutate: func(b *config.Config, o *config.Overrides) {
+				b.Web.PublicURL = "https://example.com"
+				o.WebPublicURL = ptr("ftp://example.com")
+			},
+			get:      func(c config.Config) any { return c.Web.PublicURL },
+			want:     "https://example.com",
+			contains: []string{"--web-public-url", `"ftp://example.com"`, "using config value", `"https://example.com"`},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			base := config.Default()
+			var ov config.Overrides
+			tt.mutate(&base, &ov)
+
+			got, warnings := config.Apply(base, ov)
+			if g := tt.get(got); g != tt.want {
+				t.Errorf("value = %v, want %v", g, tt.want)
+			}
+			if len(warnings) != 1 {
+				t.Fatalf("warnings = %v, want exactly 1", warnings)
+			}
+			for _, sub := range tt.contains {
+				if !strings.Contains(warnings[0], sub) {
+					t.Errorf("warning %q does not contain %q", warnings[0], sub)
+				}
+			}
+		})
+	}
+
+	t.Run("roots", func(t *testing.T) {
+		base := config.Default()
+		base.Web.Roots = []string{"/srv/photos"}
+		ov := config.Overrides{WebRoots: ptr([]string{"", "bad\x00root"})}
+
+		got, warnings := config.Apply(base, ov)
+		if want := []string{"/srv/photos"}; !slices.Equal(got.Web.Roots, want) {
+			t.Errorf("Web.Roots = %q, want %q", got.Web.Roots, want)
+		}
+		if len(warnings) == 0 {
+			t.Fatal("warnings = nil, want fallback warnings")
+		}
+		foundFallback := false
+		for _, w := range warnings {
+			if strings.Contains(w, "--web-root") && strings.Contains(w, "using config value") {
+				foundFallback = true
+			}
+		}
+		if !foundFallback {
+			t.Errorf("warnings = %v, want fallback warning with using config value", warnings)
+		}
+	})
+}
+
+func TestApplyWebInvalidOverrideFallsBackToDefaultWhenBaseInvalid(t *testing.T) {
+	base := config.Default()
+	base.Web.Mode = "bad"
+	base.Web.Bind = "bad bind"
+	base.Web.Port = 0
+	base.Web.PublicURL = "ftp://bad"
+	base.Web.Roots = []string{"", "bad\x00root"}
+
+	got, warnings := config.Apply(base, config.Overrides{
+		WebMode:      ptr("weird"),
+		WebBind:      ptr("bad bind"),
+		WebPort:      ptr(70000),
+		WebPublicURL: ptr("ftp://weird"),
+		WebRoots:     ptr([]string{"", "bad\x00override"}),
+	})
+	want := config.Default()
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Apply() = %+v, want defaults %+v", got, want)
+	}
+	if len(warnings) < 5 {
+		t.Fatalf("warnings = %v, want at least 5", warnings)
+	}
+	joined := strings.Join(warnings, "\n")
+	for _, sub := range []string{
+		"invalid --headless", "using default",
+		"invalid --web-bind", "invalid --web-port", "invalid --web-public-url",
+		"invalid --web-root", "using default",
+	} {
+		if !strings.Contains(joined, sub) {
+			t.Errorf("warnings do not contain %q:\n%s", sub, joined)
+		}
+	}
+}
+
+func TestApplyWebValidOverrideSilencesInvalidBase(t *testing.T) {
+	base := config.Default()
+	base.Web.Mode = "bad"
+	base.Web.Bind = "bad bind"
+	base.Web.Port = 0
+	base.Web.PublicURL = "ftp://bad"
+	base.Web.Roots = []string{""}
+
+	got, warnings := config.Apply(base, config.Overrides{
+		WebMode:      ptr("open"),
+		WebBind:      ptr("0.0.0.0"),
+		WebPort:      ptr(8080),
+		WebPublicURL: ptr("https://example.com/"),
+		WebRoots:     ptr([]string{"~/Pictures"}),
+	})
+	if len(warnings) != 0 {
+		t.Errorf("warnings = %v, want none when overrides replace invalid base values", warnings)
+	}
+	want := config.WebConfig{
+		Mode:      "open",
+		Bind:      "0.0.0.0",
+		Port:      8080,
+		PublicURL: "https://example.com",
+		Roots:     []string{"~/Pictures"},
+	}
+	if !reflect.DeepEqual(got.Web, want) {
+		t.Errorf("Web = %+v, want %+v", got.Web, want)
+	}
+}
+
+func TestApplyWebRootsEmptyOverrideClearsBase(t *testing.T) {
+	base := config.Default()
+	base.Web.Roots = []string{"/srv/photos"}
+	got, warnings := config.Apply(base, config.Overrides{WebRoots: ptr([]string{})})
+	if len(warnings) != 0 {
+		t.Errorf("warnings = %v, want none", warnings)
+	}
+	if len(got.Web.Roots) != 0 {
+		t.Errorf("Web.Roots = %q, want empty", got.Web.Roots)
+	}
+}
+
+func TestApplyWebRootsCopiesSlice(t *testing.T) {
+	base := config.Default()
+	base.Web.Roots = []string{"/base"}
+	ovRoots := []string{"/override", "~/Pics"}
+	got, warnings := config.Apply(base, config.Overrides{WebRoots: &ovRoots})
+	if len(warnings) != 0 {
+		t.Errorf("warnings = %v, want none", warnings)
+	}
+	want := []string{"/override", "~/Pics"}
+	if !slices.Equal(got.Web.Roots, want) {
+		t.Fatalf("Web.Roots = %q, want %q", got.Web.Roots, want)
+	}
+
+	ovRoots[0] = "/mutated"
+	if got.Web.Roots[0] != "/override" {
+		t.Errorf("output aliases override slice: %q", got.Web.Roots)
+	}
+	if base.Web.Roots[0] != "/base" {
+		t.Errorf("base roots mutated: %q", base.Web.Roots)
+	}
+	got.Web.Roots[0] = "/changed"
+	if ovRoots[0] != "/mutated" {
+		t.Errorf("override slice aliased by output: %q", ovRoots)
+	}
+}
+
+func TestApplyWebRootsFallbackCopiesBaseSlice(t *testing.T) {
+	base := config.Default()
+	base.Web.Roots = []string{"/srv/photos"}
+	got, warnings := config.Apply(base, config.Overrides{WebRoots: ptr([]string{""})})
+	if len(warnings) == 0 {
+		t.Fatal("warnings = nil, want warnings")
+	}
+	if !slices.Equal(got.Web.Roots, base.Web.Roots) {
+		t.Fatalf("Web.Roots = %q, want %q", got.Web.Roots, base.Web.Roots)
+	}
+	got.Web.Roots[0] = "/changed"
+	if base.Web.Roots[0] != "/srv/photos" {
+		t.Errorf("fallback Web.Roots aliases base slice: %q", base.Web.Roots)
 	}
 }

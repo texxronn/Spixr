@@ -1,7 +1,10 @@
-.PHONY: build test race vet install uninstall clean
+.PHONY: build web test race vet install uninstall clean
 
 build:
 	go build -trimpath -o spixr ./cmd/spixr
+
+web:
+	./scripts/build-web.sh
 
 test:
 	go test ./...

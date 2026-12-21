@@ -1,13 +1,13 @@
 # Spixr
 
-Spixr is a keyboard-first, strictly read-only image viewer for Linux, written in Go with [Gio](https://gioui.org) (Wayland and X11). It is a focused single-image viewer: point it at a folder, move through images with the arrow keys or mouse wheel, zoom around the pointer, pan, and rotate in memory, and never touch an image file on disk.
+Spixr is a keyboard-first, strictly read-only image viewer for Linux, written in Go with [Gio](https://gioui.org) (Wayland and X11). It is a focused single-image viewer: point it at a folder, move through images with the arrow keys or mouse wheel, zoom around the pointer, pan, and rotate in memory, and never touch an image file on disk. The same viewer can also run headless as a small local web server (`--headless`) for viewing your pictures from a browser, including over a private network such as Tailscale; see [Headless web mode](#headless-web-mode).
 
 Spixr v1.0 is built around a few firm principles:
 
 - **Keyboard-first, mouse-friendly.** Every action has a key, and `?` shows the full keymap in the window. The mouse wheel browses in Fit mode, zooms around the pointer in zoom modes, dragging pans, and double-clicking toggles Fit/1:1.
-- **Strictly read-only.** Spixr never writes to image files or folders. It does not edit, save, or delete images, and in-memory rotation is never written back. Spixr only writes its own optional configuration file (`--init-config`) and a small recent-folders state file (at most four directory paths); see [Files Spixr writes](#files-spixr-writes).
-- **Low resource use.** Event-driven redraw, only the current image kept at full resolution, a bounded preview cache, and background decoding that prioritises the image you are viewing.
-- **No library, index, or network.** Spixr browses the folder you give it and nothing else: no thumbnail database, no file watcher, no network access.
+- **Strictly read-only.** Spixr never writes to image files or folders. It does not edit, save, or delete images, and in-memory rotation is never written back. Spixr only writes its own optional configuration file (`--init-config`) and a small recent-folders state file (at most four directory paths); see [Files Spixr writes](#files-spixr-writes). Headless mode adds no state files: tokens, cookies, and viewer sessions live in memory only.
+- **Low resource use.** Event-driven redraw, only the current image kept at full resolution, a bounded preview cache, and background decoding that prioritises the image you are viewing. In headless mode the server streams the original image bytes and lets the browser decode and render them, so memory use on the server stays small.
+- **No library, index, or network by default.** Spixr browses the folder you give it and nothing else: no thumbnail database, no file watcher, and no network listener unless you explicitly start headless web mode. The optional headless server binds to `127.0.0.1` by default and only serves the folders you allow.
 
 ## Building
 
@@ -71,7 +71,19 @@ To remove installed files (configuration and recent-folder state are left untouc
 ./scripts/uninstall.sh [--prefix DIR] [--bindir DIR]
 ```
 
-A small `Makefile` wraps the common tasks: `make build`, `make test`, `make race`, `make vet`, `make install [PREFIX=...]`, `make uninstall [PREFIX=...]`, and `make clean`.
+A small `Makefile` wraps the common tasks: `make build`, `make web`, `make test`, `make race`, `make vet`, `make install [PREFIX=...]`, `make uninstall [PREFIX=...]`, and `make clean`.
+
+### Web frontend assets
+
+Headless web mode serves a small HTML/CSS/TypeScript frontend that is embedded into the binary from `internal/web/assets`. Prebuilt assets are committed, so a normal `go build ./cmd/spixr` does **not** need Node.js or any network access.
+
+To rebuild the frontend after editing `web/src/`, run:
+
+```sh
+make web        # or: ./scripts/build-web.sh
+```
+
+This requires Node.js and a global TypeScript compiler (`tsc`, 6.x) on `PATH`. The script compiles `web/src/*.ts` into `web/dist/` and syncs `web/dist/` into `internal/web/assets/`; then rebuild the Go binary as usual.
 
 ### Display backend
 
@@ -109,7 +121,7 @@ With no path argument, Spixr opens `start_dir` from the configuration, which def
 
 ### Flags
 
-Command-line values override the configuration file, which overrides built-in defaults. Flags accept one or two leading dashes, following Go's `flag` package conventions. Boolean flags accept an explicit value, so `--wrap=false`, `--recursive=false`, `--hidden=false`, `--fullscreen=false`, `--fit-upscale=false`, and `--info=false` override the config file just as their positive forms do. `--random=false` selects normal mode and is treated like `--mode normal`.
+Command-line values override the configuration file, which overrides built-in defaults. Flags accept one or two leading dashes, following Go's `flag` package conventions. Boolean flags accept an explicit value, so `--wrap=false`, `--recursive=false`, `--hidden=false`, `--fullscreen=false`, `--fit-upscale=false`, and `--info=false` override the config file just as their positive forms do. `--random=false` selects normal mode and is treated like `--mode normal`. `--headless` also takes an optional value: bare `--headless` uses the configured `[web] mode`, while `--headless=token`, `--headless=open`, and `--headless=false` select a mode or disable headless operation for that run.
 
 | Flag | Config key | Description |
 | --- | --- | --- |
@@ -132,6 +144,11 @@ Command-line values override the configuration file, which overrides built-in de
 | `--workers N` | `decode_workers` | Number of decode workers (1-4). |
 | `--memory-mb N` | `memory_budget_mb` | Preview cache budget in MiB (32-4096). |
 | `--max-megapixels N` | `max_image_megapixels` | Reject images above this size in megapixels (1-1000). |
+| `--headless[=VALUE]` | `[web] mode` (with explicit value) | Run the headless web server instead of a desktop window. Bare `--headless` uses the configured `web.mode` (default `token`). `--headless=token` or `--headless=open` sets the mode and overrides `web.mode` for this run. `--headless=false` disables headless mode. Any other value is a usage error. |
+| `--web-bind ADDR` | `[web] bind` | IP address or hostname for the headless HTTP listener (default `127.0.0.1`). |
+| `--web-port N` | `[web] port` | Port for the headless HTTP listener (1-65535, default `7749`). |
+| `--web-public-url URL` | `[web] public_url` | Public `http`/`https` base URL printed in the startup link when running behind Caddy or Tailscale (optional). |
+| `--web-root DIR` | `[web] roots` | Allowed root folder for web clients. Repeatable; the first occurrence replaces any configured `web.roots` and further occurrences add to the list. When omitted, only the startup folder is allowed. |
 
 At most one positional `file|folder` argument is accepted; extra positional arguments are a usage error.
 
@@ -149,6 +166,9 @@ spixr --wrap=false --resample nearest    # stop at folder ends, crisp pixels whe
 spixr --background '#000000' --fit-upscale
 spixr --config ~/.config/spixr/alt.toml
 spixr --init-config                      # write ~/.config/spixr/config.toml
+spixr --headless ~/Pictures              # serve ~/Pictures with a one-time URL
+spixr --headless=open --web-port 8080 ~/Pictures
+spixr --headless --web-root ~/Pictures --web-root ~/Downloads ~/Pictures
 ```
 
 ### Exit status
@@ -158,6 +178,80 @@ spixr --init-config                      # write ~/.config/spixr/config.toml
 | `0` | Normal exit, including `--help`, `--version`, and `--init-config`. |
 | `1` | Startup, configuration, filesystem, or window error. |
 | `2` | Command-line usage error. |
+
+## Headless web mode
+
+`spixr --headless` runs the same viewer as a small local HTTP server instead of opening a Gio window. A browser loads the interface; the server scans the allowed folders, streams the original image bytes, and keeps per-tab viewer state. The browser decodes and renders the images, so the server needs no display server (Wayland/X11), GPU, or image decode workers, and keeps very little in memory. Images are never uploaded, modified, or deleted, and rotation stays in memory per browser session. The full guide, including Caddy and Tailscale examples, systemd setup, and troubleshooting, is in [docs/headless.md](docs/headless.md).
+
+### Quick start (token mode, default)
+
+```sh
+spixr --headless ~/Pictures
+```
+
+Startup prints the listen address and a one-time URL:
+
+```
+Spixr headless (token mode)
+Listening on 127.0.0.1:7749
+Open this one-time URL: http://127.0.0.1:7749/#t=<token>
+One-time link: the first browser to open it claims it. Restart Spixr for a new link.
+```
+
+- **Token in the URL fragment.** The random 256-bit token is generated at startup and appears only in the URL fragment (`#t=...`). Browsers never send fragments to the server or to a reverse proxy. The page exchanges the token once with `POST /api/auth` for an `HttpOnly`, `SameSite=Strict` session cookie (also marked `Secure` when served over HTTPS, or through a loopback proxy that sends `X-Forwarded-Proto: https`).
+- **Single use.** The first browser to open the link consumes the token; other browsers trying the same link are rejected. Restarting Spixr generates a new link and invalidates all previous cookies and viewer sessions, because the token, cookie values, and sessions live in memory only.
+- **Independent tabs.** Each browser tab gets its own viewer session (current image, order, rotation, open folder). Up to 16 sessions are kept; idle sessions expire after 30 minutes. A same-tab reload usually resumes its existing session.
+- **Stop** with `Ctrl+C` or `SIGTERM`; the server shuts down gracefully.
+
+### Open mode (no authentication)
+
+```sh
+spixr --headless=open ~/Pictures
+```
+
+Open mode prints a persistent URL (`http://127.0.0.1:7749/`) with no token and no cookie. The server warns clearly at startup: anyone who can reach the URL can view and control the allowed folders. Open mode is intended only for loopback or a private, access-controlled network such as a Tailnet with ACLs, never for the public internet. It is still read-only with respect to images.
+
+### Allowed folders (roots)
+
+- By default, web clients may browse only the **startup folder**: the positional `file|folder` argument (or its containing folder if you pass an image file), or `start_dir` when no path is given.
+- To allow more folders, list them in `[web] roots` in the config file or pass `--web-root DIR` (repeatable; the first occurrence replaces configured roots). `~` and `~/...` are expanded.
+- Every root must exist and be a directory, and the startup folder must be equal to or inside one of the roots; otherwise Spixr exits with an error before listening. Symlinks are resolved to canonical real paths before the containment check, so a symlink cannot escape an allowed root. Folder opening, completion suggestions, image requests, and recents are all checked against the roots.
+- Recent folders (`$XDG_STATE_HOME/spixr/recent.json`) are shared with desktop Spixr; opening a folder from the browser updates them (best effort), and suggestions only show entries inside the allowed roots.
+
+### Bind address, port, and public URL
+
+| Setting | Config key | Flag | Default |
+| --- | --- | --- | --- |
+| Listen address | `[web] bind` | `--web-bind ADDR` | `127.0.0.1` |
+| Port | `[web] port` | `--web-port N` | `7749` |
+| Printed public base URL | `[web] public_url` | `--web-public-url URL` | empty (uses local address) |
+
+`bind` accepts an IPv4 or IPv6 literal or a hostname such as `localhost`; use `0.0.0.0` or a Tailscale interface address to listen beyond loopback. `public_url` is optional and must be an `http://` or `https://` base URL with a host and no query or fragment; it only changes the base of the printed startup URL when Spixr sits behind Caddy or Tailscale. The built-in server speaks plain HTTP only; terminate HTTPS in your reverse proxy.
+
+Behind a reverse proxy on the same machine, run Spixr on loopback and point Caddy at it:
+
+```caddyfile
+spixr.example-tailnet.ts.net {
+    reverse_proxy 127.0.0.1:7749
+}
+```
+
+```sh
+spixr --headless --web-public-url https://spixr.example-tailnet.ts.net ~/Pictures
+```
+
+Caddy on loopback is trusted to report `X-Forwarded-Proto: https`, so the auth cookie is marked `Secure`. Tailscale Serve (`tailscale serve https / http://127.0.0.1:7749`) is a lighter alternative. See [docs/headless.md](docs/headless.md) for complete Caddy, Tailscale, systemd, and troubleshooting instructions.
+
+### Browser differences and limits
+
+- **Same viewer, browser controls.** The keyboard and mouse controls match the desktop viewer, and `?` shows the help overlay. The web page also provides a compact touch-friendly toolbar with buttons for the common actions (prev/next, Fit, 1:1, rotate, random, ctime, info, open, fullscreen, help).
+- **1:1 and browser zoom.** `1:1` works in canvas device pixels, so it maps one image pixel to one device pixel at browser zoom 100%; other browser zoom levels rescale the canvas. Fit and manual zoom (up to 16x, pointer-anchored) behave as on the desktop.
+- **Browser shortcuts.** `f` toggles fullscreen via the browser Fullscreen API; `F11` and `F5` (rescan) can be reserved by the browser or OS and may behave differently. Use the toolbar buttons if a key is intercepted. There is no `q` shortcut: stop the server with `Ctrl+C` or your service manager.
+- **Touch.** One-finger drag pans when zoomed, two-finger pinch zooms around the midpoint, and double-tap toggles Fit and 1:1, alongside the on-screen toolbar.
+- **Decoding in the browser.** The server checks the image header against `max_image_megapixels` and streams the original file; the browser decodes and draws it. Very large images depend on the browser's decoder and the device's memory, and GIFs may show as a still frame depending on the browser. The server never re-encodes or thumbnails images.
+- **Sessions.** One viewer session per browser tab, independent of other tabs; 30-minute idle expiry; at most 16 concurrent sessions (the least recently used is evicted when a new one is created).
+- **Read-only.** There are no uploads, edits, renames, or deletes. Rotation and other state are per session and forgotten on restart or session expiry.
+- **Which config settings apply.** `[web]` settings and the viewer defaults (sort, recursive, hidden, wrap, mode, fit_upscale, resample, background, show_info, prefetch_count, max_image_megapixels) apply to headless mode. Desktop-only settings such as `fullscreen_on_start`, `decode_workers`, and `memory_budget_mb` have no effect on the headless server.
 
 ## Keymap
 
@@ -312,9 +406,10 @@ spixr --init-config --config PATH        # write it to PATH instead
 - **Missing default config:** not an error. Built-in defaults are used silently.
 - **Broken default config:** if the default config file has TOML syntax or type errors, Spixr prints a warning and starts with built-in defaults.
 - **Explicit `--config PATH`:** a missing file or any TOML syntax or type error is fatal (exit status 1).
-- **Unknown keys:** Spixr prints a warning, ignores the key, and uses the rest of the file.
-- **Invalid values:** an invalid enum value, invalid colour, out-of-range integer, or empty `start_dir` in the config file produces a warning and that setting falls back to its built-in default. An invalid command-line value falls back to the value from the config file, or to the built-in default if the config value is invalid too, and warns.
+- **Unknown keys:** Spixr prints a warning, ignores the key, and uses the rest of the file. This includes unknown keys inside `[web]`.
+- **Invalid values:** an invalid enum value, invalid colour, out-of-range integer, invalid bind address, invalid `public_url`, or empty `start_dir` in the config file produces a warning and that setting falls back to its built-in default. An invalid command-line value falls back to the value from the config file, or to the built-in default if the config value is invalid too, and warns. Empty or NUL-containing `[web] roots` entries are dropped with a warning; if a non-empty `roots` list (or `--web-root` override) has no valid entries left, the fallback is used.
 - **Colours:** `background` accepts `#rgb` or `#rrggbb` in either case and is normalised to lowercase `#rrggbb` (for example `#ABC` becomes `#aabbcc`).
+- **Precedence for `[web]` keys:** `--headless=token|open` overrides `[web] mode`; `--web-bind`, `--web-port`, `--web-public-url` override the matching `[web]` keys; `--web-root` occurrences replace `[web] roots`. Bare `--headless` uses the resolved config mode.
 
 ### Default file
 
@@ -373,6 +468,19 @@ memory_budget_mb = 64
 
 # Maximum image size in megapixels (1-1000); larger images are skipped.
 max_image_megapixels = 80
+
+# Headless web mode (spixr --headless). See docs/headless.md.
+[web]
+# Authentication: "token" (one-time URL) or "open" (persistent URL, no auth).
+mode = "token"
+# Interface/IP and port for the built-in HTTP server.
+bind = "127.0.0.1"
+port = 7749
+# Public base URL printed when running behind Caddy/Tailscale (optional).
+public_url = ""
+# Folders web clients may browse; empty means only the startup folder.
+# Supports "~" and "~/...".
+# roots = ["~/Pictures", "~/Downloads"]
 ```
 
 ### Key settings
@@ -394,6 +502,11 @@ max_image_megapixels = 80
 | `decode_workers` | `1` | 1-4 | Number of background decode workers. |
 | `memory_budget_mb` | `64` | 32-4096 | Budget for the preview cache only. The current full-resolution image is not part of this cache; it is bounded by `max_image_megapixels`. |
 | `max_image_megapixels` | `80` | 1-1000 | Images above this pixel limit are rejected before full decoding. |
+| `[web] mode` | `"token"` | `"token"`, `"open"` | Headless authentication mode. `token` issues a single-use one-time URL; `open` is persistent and unauthenticated (trusted networks only). See [Headless web mode](#headless-web-mode). |
+| `[web] bind` | `"127.0.0.1"` | IP literal or hostname | Interface the headless HTTP server listens on. `0.0.0.0` listens on all IPv4 interfaces; IPv6 literals are accepted. |
+| `[web] port` | `7749` | 1-65535 | Port for the headless HTTP server. |
+| `[web] public_url` | `""` | Empty, or `http(s)://host[:port]` | Base URL printed in the startup link when running behind Caddy/Tailscale. Normalised without a trailing `/`; must have a host and no query or fragment. Use a dedicated hostname at the root path. |
+| `[web] roots` | unset (startup folder only) | Array of non-empty directory paths | Extra folders web clients may browse. Supports `~` and `~/...`. When unset or empty, only the startup folder is allowed; the startup folder must be inside the configured roots. |
 
 ### Resampling
 
@@ -408,9 +521,11 @@ Spixr is strictly read-only with respect to images. The only files it writes are
 | File | When | Contents |
 | --- | --- | --- |
 | `$XDG_CONFIG_HOME/spixr/config.toml` (or `~/.config/spixr/config.toml`) | Only when you run `spixr --init-config` (or install a custom config yourself). | Commented default configuration. Spixr reads the file at startup but never rewrites it. |
-| `$XDG_STATE_HOME/spixr/recent.json` (or `~/.local/state/spixr/recent.json`) | Automatically at startup and when the open prompt switches to a new folder. | JSON array of at most four existing directory paths, most recent first. Written atomically with mode 0644. Delete it at any time to clear recent folders. |
+| `$XDG_STATE_HOME/spixr/recent.json` (or `~/.local/state/spixr/recent.json`) | Automatically at startup and when the open prompt switches to a new folder; in headless mode at server startup and when a web client opens a folder. | JSON array of at most four existing directory paths, most recent first. Written atomically with mode 0644. Delete it at any time to clear recent folders. |
 
 Missing or corrupt recent-folder state is ignored. Unwritable state locations never prevent viewing images. `scripts/uninstall.sh` removes only installed program files and leaves both files untouched. Image files are never written, renamed, or deleted.
+
+Headless web mode creates no additional files: the one-time token, authentication cookies, and viewer sessions exist only in server memory and are discarded on exit or restart. The recent-folders file is the only state shared between desktop and headless runs.
 
 ## Resource model
 
@@ -420,7 +535,8 @@ Spixr is designed to stay small and responsive on large folders and large images
 - **Full resolution only for the current image.** Only the image on screen is kept at full resolution. Neighbours are decoded in the background and reduced to previews immediately, so their full-resolution buffers are not retained. The current image's memory use is bounded by `max_image_megapixels`, which is checked from the image header before decoding.
 - **Screen-sized previews for neighbours.** Up to `prefetch_count` images on each side are decoded in the background into reduced-size previews and kept in a bounded LRU cache sized by `memory_budget_mb`. A preview appears immediately on navigation while the full-resolution decode finishes.
 - **Worker pool with cancellation.** Decoding runs on `decode_workers` background workers. The current image always takes priority over prefetches, and when you move to another image, pending work and results for the previous image are discarded. A decode already in progress cannot be interrupted mid-flight, but its result is dropped if it is no longer wanted.
-- **Nothing persistent beyond small state files.** No disk thumbnail cache, no index or database, no filesystem watcher, and no network access. Persistent state is limited to the optional configuration file and the recent-folders list (at most four paths); see [Files Spixr writes](#files-spixr-writes).
+- **Nothing persistent beyond small state files.** No disk thumbnail cache, no index or database, no filesystem watcher, and no network listener unless headless web mode is started explicitly. Persistent state is limited to the optional configuration file and the recent-folders list (at most four paths); see [Files Spixr writes](#files-spixr-writes).
+- **Headless mode stays light.** The web server keeps no decoded images in memory: it streams original file bytes on demand and lets each browser decode and render them. Only small per-tab session state (up to 16 tabs, 30-minute idle expiry) and allowed-root metadata live on the server.
 
 ## Project layout
 
@@ -436,11 +552,13 @@ Spixr is designed to stay small and responsive on large folders and large images
 | `internal/loader/` | Background decode and prefetch workers with a bounded preview LRU cache. |
 | `internal/recent/` | XDG recent-folders state file (load, add, atomic save, max 4). |
 | `internal/ui/` | Gio window, keyboard/mouse input, rendering, overlays, open prompt, completion, and recent folders. |
-| `scripts/` | `install.sh` and `uninstall.sh` for per-user installation of the binary, desktop entry, icon, and man page. |
-| `packaging/` | Freedesktop desktop entry (`spixr.desktop`). |
+| `internal/web/` | Headless web server: auth, per-tab sessions, allowed roots, HTTP API, and embedded frontend assets (`internal/web/assets/`). |
+| `web/` | Frontend sources (`web/src/` TypeScript and CSS) and compiled output (`web/dist/`). |
+| `scripts/` | `install.sh` and `uninstall.sh` for per-user installation of the binary, desktop entry, icon, and man page; `build-web.sh` builds and syncs the frontend assets. |
+| `packaging/` | Freedesktop desktop entry (`spixr.desktop`) and systemd user unit template for headless mode (`spixr.service`). |
 | `assets/` | Application icon (`spixr.svg`). |
-| `docs/` | Manual page (`spixr.1`). |
-| `Makefile` | Convenience targets: `build`, `test`, `race`, `vet`, `install`, `uninstall`, `clean`. |
+| `docs/` | Manual page (`spixr.1`) and headless web mode guide (`headless.md`). |
+| `Makefile` | Convenience targets: `build`, `web`, `test`, `race`, `vet`, `install`, `uninstall`, `clean`. |
 
 ## Roadmap and non-goals
 
@@ -451,7 +569,7 @@ Spixr 1.0 is deliberately narrow. The following are out of scope for v1:
 - Editing, saving, or deleting images (including delete-to-trash)
 - Image formats beyond JPEG, PNG, WebP, BMP, TIFF, and GIF
 - A persistent library, index, disk thumbnail cache, or database
-- Network features or plugins
+- Plugins, and remote editing, uploads, or multi-user accounts in headless web mode
 
 These are possible directions for later releases, not commitments. In-memory-only rotation is a permanent design rule: Spixr does not write to image files.
 

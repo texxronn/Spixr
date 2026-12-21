@@ -12,6 +12,7 @@ import (
 	"spixr/internal/config"
 	"spixr/internal/scan"
 	"spixr/internal/ui"
+	"spixr/internal/web"
 )
 
 // version is the user-visible release version. It can be overridden at build
@@ -67,6 +68,23 @@ func run(args []string) int {
 
 	cfg, warnings = config.Apply(cfg, opts.Overrides)
 	report(warnings)
+
+	if opts.Headless {
+		rootDir, entries, initialPath, code := resolveStart(opts.Path, cfg)
+		if code != 0 {
+			return code
+		}
+		if err := web.Serve(web.Options{
+			Config:      cfg,
+			RootDir:     rootDir,
+			Entries:     entries,
+			InitialPath: initialPath,
+		}); err != nil {
+			fmt.Fprintf(os.Stderr, "spixr: %v\n", err)
+			return 1
+		}
+		return 0
+	}
 
 	if err := configureBackend(); err != nil {
 		fmt.Fprintf(os.Stderr, "spixr: %v\n", err)

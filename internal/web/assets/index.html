@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="dark">
+    <title>Spixr</title>
+    <link rel="stylesheet" href="/assets/style.css">
+    <script type="module" src="/assets/main.js"></script>
+  </head>
+  <body>
+    <div id="app" class="app" hidden>
+      <canvas id="view" tabindex="-1" aria-label="Spixr image viewer"></canvas>
+
+      <div id="info" class="info" hidden aria-hidden="true">
+        <div class="info-line info-name" id="info-name"></div>
+        <div class="info-line info-dir" id="info-dir"></div>
+        <div class="info-line info-order" id="info-order"></div>
+        <div class="info-line info-geo" id="info-geo"></div>
+        <div class="info-line info-zoom" id="info-zoom"></div>
+        <div class="info-line info-file" id="info-file"></div>
+      </div>
+
+      <div id="center" class="center" hidden role="status" aria-live="polite">
+        <div class="center-title" id="center-title"></div>
+        <div class="center-folder" id="center-folder"></div>
+        <div class="center-detail" id="center-detail"></div>
+        <div class="center-hint" id="center-hint">Press o to open a directory  ·  F5 to rescan</div>
+        <div class="center-subhint" id="center-subhint">? for keyboard help</div>
+      </div>
+
+      <nav id="toolbar" class="toolbar" aria-label="Viewer controls">
+        <button type="button" data-cmd="prev" title="Previous image (←)" aria-label="Previous image">←</button>
+        <button type="button" data-cmd="next" title="Next image (→)" aria-label="Next image">→</button>
+        <span class="tb-sep" aria-hidden="true"></span>
+        <button type="button" data-cmd="fit" title="Fit to window (0)" aria-label="Fit to window">Fit</button>
+        <button type="button" data-cmd="actual" title="Actual pixels 1:1 (1)" aria-label="Actual pixels 1:1">1:1</button>
+        <span class="tb-sep" aria-hidden="true"></span>
+        <button type="button" data-cmd="rotate-ccw" title="Rotate 90° counter-clockwise ([)" aria-label="Rotate 90° counter-clockwise">↺</button>
+        <button type="button" data-cmd="rotate-cw" title="Rotate 90° clockwise (])" aria-label="Rotate 90° clockwise">↻</button>
+        <span class="tb-sep" aria-hidden="true"></span>
+        <button type="button" data-cmd="random" title="Toggle random order (r)" aria-label="Toggle random order">Random</button>
+        <button type="button" data-cmd="ctime" title="Cycle ctime order (t)" aria-label="Cycle ctime order">ctime</button>
+        <span class="tb-sep" aria-hidden="true"></span>
+        <button type="button" data-cmd="info" title="Toggle info overlay (i)" aria-label="Toggle info overlay">Info</button>
+        <button type="button" data-cmd="open" title="Open directory (o)" aria-label="Open directory">Open</button>
+        <button type="button" data-cmd="fullscreen" title="Toggle fullscreen (f)" aria-label="Toggle fullscreen">Full</button>
+        <button type="button" data-cmd="help" title="Keyboard help (?)" aria-label="Keyboard help">?</button>
+      </nav>
+
+      <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+      <div id="help" class="scrim" role="dialog" aria-modal="true" aria-labelledby="help-title" hidden>
+        <div class="panel help-panel">
+          <h1 class="panel-title" id="help-title">Keyboard shortcuts</h1>
+          <div id="help-body" class="help-body"></div>
+          <div class="help-footer">Esc or ? closes this help  ·  Spixr is read-only — nothing is written to your images</div>
+        </div>
+      </div>
+
+      <div id="prompt" class="scrim" role="dialog" aria-modal="true" aria-labelledby="prompt-title" hidden>
+        <div class="panel prompt-panel" id="prompt-panel">
+          <h1 class="panel-title" id="prompt-title">Open directory</h1>
+          <div class="prompt-sub" id="prompt-sub"></div>
+          <input
+            id="prompt-input"
+            class="prompt-input"
+            type="text"
+            placeholder="Type a folder path…"
+            spellcheck="false"
+            autocomplete="off"
+            autocapitalize="off"
+            autocorrect="off"
+            aria-label="Folder path"
+            aria-autocomplete="list"
+            aria-controls="prompt-rows"
+          >
+          <div class="prompt-error" id="prompt-error" role="alert" hidden></div>
+          <div class="prompt-suggest" id="prompt-suggest" hidden>
+            <div class="prompt-section" id="prompt-section"></div>
+            <div class="prompt-rows" id="prompt-rows" role="listbox" aria-label="Folder suggestions"></div>
+          </div>
+          <div class="prompt-hints">
+            <div class="prompt-hint-key" id="prompt-hint1"></div>
+            <div class="prompt-hint" id="prompt-hint2"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="boot" class="boot" role="alertdialog" aria-modal="true" aria-labelledby="boot-title">
+      <div class="panel boot-panel">
+        <div class="boot-title" id="boot-title">Spixr</div>
+        <div class="boot-detail" id="boot-detail">Connecting…</div>
+        <div class="boot-hint" id="boot-hint" hidden></div>
+        <button type="button" id="boot-retry" class="btn" hidden>Retry</button>
+      </div>
+    </div>
+  </body>
+</html>

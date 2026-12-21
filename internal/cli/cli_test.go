@@ -735,6 +735,302 @@ func TestParseDoesNotShareStateAcrossCalls(t *testing.T) {
 	}
 }
 
+func TestParseHeadless(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want cli.Options
+	}{
+		{
+			name: "bare",
+			args: []string{"--headless"},
+			want: cli.Options{Headless: true},
+		},
+		{
+			name: "single dash bare",
+			args: []string{"-headless"},
+			want: cli.Options{Headless: true},
+		},
+		{
+			name: "explicit true",
+			args: []string{"--headless=true"},
+			want: cli.Options{Headless: true},
+		},
+		{
+			name: "explicit token",
+			args: []string{"--headless=token"},
+			want: cli.Options{
+				Headless:     true,
+				HeadlessMode: "token",
+				Overrides:    config.Overrides{WebMode: ptr("token")},
+			},
+		},
+		{
+			name: "explicit open",
+			args: []string{"--headless=open"},
+			want: cli.Options{
+				Headless:     true,
+				HeadlessMode: "open",
+				Overrides:    config.Overrides{WebMode: ptr("open")},
+			},
+		},
+		{
+			name: "single dash open",
+			args: []string{"-headless=open"},
+			want: cli.Options{
+				Headless:     true,
+				HeadlessMode: "open",
+				Overrides:    config.Overrides{WebMode: ptr("open")},
+			},
+		},
+		{
+			name: "explicit false",
+			args: []string{"--headless=false"},
+			want: cli.Options{},
+		},
+		{
+			name: "bare with path",
+			args: []string{"--headless", "~/Pictures"},
+			want: cli.Options{Path: "~/Pictures", Headless: true},
+		},
+		{
+			name: "open with path",
+			args: []string{"--headless=open", "~/Pictures"},
+			want: cli.Options{
+				Path:         "~/Pictures",
+				Headless:     true,
+				HeadlessMode: "open",
+				Overrides:    config.Overrides{WebMode: ptr("open")},
+			},
+		},
+		{
+			name: "false overrides previous mode",
+			args: []string{"--headless=open", "--headless=false"},
+			want: cli.Options{},
+		},
+		{
+			name: "mode after false",
+			args: []string{"--headless=false", "--headless=token"},
+			want: cli.Options{
+				Headless:     true,
+				HeadlessMode: "token",
+				Overrides:    config.Overrides{WebMode: ptr("token")},
+			},
+		},
+		{
+			name: "bare clears previous mode",
+			args: []string{"--headless=open", "--headless"},
+			want: cli.Options{Headless: true},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := parseOK(t, tt.args...)
+			if !reflect.DeepEqual(opts, tt.want) {
+				t.Errorf("Parse(%q) = %+v, want %+v", tt.args, opts, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseHeadlessErrors(t *testing.T) {
+	tests := []struct {
+		name     string
+		args     []string
+		contains []string
+	}{
+		{
+			name:     "invalid mode",
+			args:     []string{"--headless=maybe"},
+			contains: []string{"headless", "maybe"},
+		},
+		{
+			name:     "empty value",
+			args:     []string{"--headless="},
+			contains: []string{"headless"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := parseErr(t, tt.args...)
+			msg := err.Error()
+			for _, sub := range tt.contains {
+				if !strings.Contains(msg, sub) {
+					t.Errorf("error %q does not contain %q", msg, sub)
+				}
+			}
+		})
+	}
+}
+
+func TestParseWebFlags(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want cli.Options
+	}{
+		{
+			name: "bind separate value",
+			args: []string{"--web-bind", "0.0.0.0"},
+			want: cli.Options{Overrides: config.Overrides{WebBind: ptr("0.0.0.0")}},
+		},
+		{
+			name: "bind equals value",
+			args: []string{"--web-bind=::1"},
+			want: cli.Options{Overrides: config.Overrides{WebBind: ptr("::1")}},
+		},
+		{
+			name: "port",
+			args: []string{"--web-port", "8080"},
+			want: cli.Options{Overrides: config.Overrides{WebPort: ptr(8080)}},
+		},
+		{
+			name: "port equals form accepts out of range for config validation",
+			args: []string{"--web-port=0"},
+			want: cli.Options{Overrides: config.Overrides{WebPort: ptr(0)}},
+		},
+		{
+			name: "port negative consumes next argument",
+			args: []string{"--web-port", "-1"},
+			want: cli.Options{Overrides: config.Overrides{WebPort: ptr(-1)}},
+		},
+		{
+			name: "public url raw value",
+			args: []string{"--web-public-url", "https://photos.example.com/"},
+			want: cli.Options{Overrides: config.Overrides{WebPublicURL: ptr("https://photos.example.com/")}},
+		},
+		{
+			name: "single web root",
+			args: []string{"--web-root", "~/Pictures"},
+			want: cli.Options{Overrides: config.Overrides{WebRoots: ptr([]string{"~/Pictures"})}},
+		},
+		{
+			name: "repeated web roots keep order",
+			args: []string{"--web-root", "~/Pictures", "--web-root=/srv/photos", "--web-root", "~/Pictures"},
+			want: cli.Options{Overrides: config.Overrides{WebRoots: ptr([]string{"~/Pictures", "/srv/photos", "~/Pictures"})}},
+		},
+		{
+			name: "combined headless flags",
+			args: []string{
+				"--headless=open",
+				"--web-bind", "127.0.0.1",
+				"--web-port=8080",
+				"--web-public-url", "https://photos.example.com/",
+				"--web-root", "~/Pictures",
+				"--web-root", "/srv/photos",
+				"~/Pictures",
+			},
+			want: cli.Options{
+				Path:         "~/Pictures",
+				Headless:     true,
+				HeadlessMode: "open",
+				Overrides: config.Overrides{
+					WebMode:      ptr("open"),
+					WebBind:      ptr("127.0.0.1"),
+					WebPort:      ptr(8080),
+					WebPublicURL: ptr("https://photos.example.com/"),
+					WebRoots:     ptr([]string{"~/Pictures", "/srv/photos"}),
+				},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := parseOK(t, tt.args...)
+			if !reflect.DeepEqual(opts, tt.want) {
+				t.Errorf("Parse(%q) = %+v, want %+v", tt.args, opts, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseWebFlagErrors(t *testing.T) {
+	tests := []struct {
+		name     string
+		args     []string
+		contains []string
+	}{
+		{
+			name:     "missing bind value",
+			args:     []string{"--web-bind"},
+			contains: []string{"web-bind"},
+		},
+		{
+			name:     "invalid port",
+			args:     []string{"--web-port", "abc"},
+			contains: []string{"web-port", "abc"},
+		},
+		{
+			name:     "missing port value",
+			args:     []string{"--web-port"},
+			contains: []string{"web-port"},
+		},
+		{
+			name:     "missing public url value",
+			args:     []string{"--web-public-url"},
+			contains: []string{"web-public-url"},
+		},
+		{
+			name:     "missing web root value",
+			args:     []string{"--web-root"},
+			contains: []string{"web-root"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := parseErr(t, tt.args...)
+			msg := err.Error()
+			for _, sub := range tt.contains {
+				if !strings.Contains(msg, sub) {
+					t.Errorf("error %q does not contain %q", msg, sub)
+				}
+			}
+		})
+	}
+}
+
+func TestParseWebRootsDoNotShareStateAcrossCalls(t *testing.T) {
+	first := parseOK(t, "--web-root", "~/Pictures", "--web-root", "/srv/photos")
+	if first.Overrides.WebRoots == nil || len(*first.Overrides.WebRoots) != 2 {
+		t.Fatalf("first Parse() = %+v, want two web roots", first)
+	}
+	second := parseOK(t, "--web-root", "/only")
+	if !reflect.DeepEqual(*second.Overrides.WebRoots, []string{"/only"}) {
+		t.Errorf("second Parse() WebRoots = %q, want [/only]", *second.Overrides.WebRoots)
+	}
+	*first.Overrides.WebRoots = append(*first.Overrides.WebRoots, "/extra")
+	third := parseOK(t, "--web-root", "/only")
+	if !reflect.DeepEqual(*third.Overrides.WebRoots, []string{"/only"}) {
+		t.Errorf("third Parse() WebRoots = %q, want [/only] (state leaked)", *third.Overrides.WebRoots)
+	}
+}
+
+func TestCLIHeadlessOverridesFlowIntoConfigApply(t *testing.T) {
+	opts := parseOK(t,
+		"--headless=open",
+		"--web-bind", "0.0.0.0",
+		"--web-port", "8080",
+		"--web-public-url", "https://photos.example.com/",
+		"--web-root", "~/Pictures",
+		"--web-root", "/srv/photos",
+		"photos",
+	)
+	cfg, warnings := config.Apply(config.Default(), opts.Overrides)
+	if len(warnings) != 0 {
+		t.Errorf("warnings = %v, want none", warnings)
+	}
+	want := config.WebConfig{
+		Mode:      "open",
+		Bind:      "0.0.0.0",
+		Port:      8080,
+		PublicURL: "https://photos.example.com",
+		Roots:     []string{"~/Pictures", "/srv/photos"},
+	}
+	if !reflect.DeepEqual(cfg.Web, want) {
+		t.Errorf("merged Web = %+v, want %+v", cfg.Web, want)
+	}
+}
+
 func TestUsage(t *testing.T) {
 	usage := cli.Usage()
 	if usage == "" {
@@ -776,11 +1072,19 @@ func TestUsage(t *testing.T) {
 		"--workers",
 		"--memory-mb",
 		"--max-megapixels",
+		"--headless",
+		"--web-bind",
+		"--web-port",
+		"--web-public-url",
+		"--web-root",
+		"[web]",
 		"$XDG_CONFIG_HOME/spixr/config.toml",
 		"~/.config/spixr/config.toml",
 		"press ? in app",
 		"EXAMPLES",
 		"spixr --init-config",
+		"spixr --headless ~/Pictures",
+		"spixr --headless=open --web-port 8080 ~/Pictures",
 	}
 	for _, sub := range mustContain {
 		if !strings.Contains(usage, sub) {

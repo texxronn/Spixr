@@ -45,10 +45,16 @@ rejected and reported instead of being decoded.
 .PP
 Spixr is strictly read-only: it never edits, saves, re-encodes, or deletes
 image files, and in-memory rotation is never written back. It has no
-thumbnail database, index, file watcher, or network access. It keeps only
-the current image at full resolution, decodes neighbours into a bounded
-preview cache on background workers, and redraws on demand rather than
-running a continuous render loop.
+thumbnail database, index, or file watcher, and opens no network listener
+unless headless web mode is requested with
+.BR \-\-headless ;
+see
+.B "HEADLESS WEB MODE"
+below. It keeps only the current image at full resolution, decodes
+neighbours into a bounded preview cache on background workers, and redraws
+on demand rather than running a continuous render loop. In headless mode it
+instead streams original image bytes over a small local HTTP server and the
+browser decodes and renders them.
 .PP
 Flags accept one or two leading dashes, following Go's
 .B flag
@@ -190,6 +196,58 @@ Reject images larger than \fIN\fR megapixels (1\-1000). The limit is checked
 from the header before decoding. Corresponds to
 .BR max_image_megapixels .
 Default: 80.
+.TP
+\fB\-\-headless\fR[\fI=VALUE\fR]
+Run as a headless web server instead of opening a desktop window. Bare
+.B \-\-headless
+uses the configured
+.B [web] mode
+(default
+.IR token ).
+.B \-\-headless=token
+or
+.B \-\-headless=open
+sets the mode and overrides
+.B [web] mode
+for this run;
+.B \-\-headless=false
+disables headless mode and starts the desktop viewer. Any other value is a
+usage error. Does not require a display server.
+.TP
+\fB\-\-web\-bind\fR \fIADDR\fR
+IP address or hostname the headless HTTP server listens on. Accepts an IPv4
+or IPv6 literal or a hostname such as
+.IR localhost .
+Corresponds to
+.BR "[web] bind" .
+Default: 127.0.0.1.
+.TP
+\fB\-\-web\-port\fR \fIN\fR
+Port for the headless HTTP server (1\-65535). Corresponds to
+.BR "[web] port" .
+Default: 7749.
+.TP
+\fB\-\-web\-public\-url\fR \fIURL\fR
+Public
+.B http
+or
+.B https
+base URL printed in the headless startup link when running behind Caddy or
+Tailscale (optional). Must have a host and no query or fragment; a trailing
+slash is removed. It does not change the listen address or enable TLS.
+Corresponds to
+.BR "[web] public_url" .
+Default: empty (print the local address).
+.TP
+\fB\-\-web\-root\fR \fIDIR\fR
+Allowed root folder for web clients; repeatable. The first occurrence
+replaces any configured
+.B [web] roots
+and further occurrences add to the list. When omitted, only the startup
+folder is allowed. Supports
+.B ~
+and
+.BR ~/... .
 .SH KEYBOARD
 Spixr is designed to be driven entirely from the keyboard. Press
 .B ?
@@ -442,6 +500,88 @@ and opened with
 .BR Enter .
 Recent folders are stored in the state file described under
 .BR FILES .
+.SH "HEADLESS WEB MODE"
+With
+.BR \-\-headless ,
+Spixr runs the same read-only viewer as a small local HTTP server and a
+browser loads the interface. The server lists the allowed folders, streams
+original image bytes on demand, and keeps small per-tab viewer state in
+memory; the browser decodes and renders images. No Wayland/X11 display, GPU,
+or server-side image decoding is needed. There are no uploads, edits,
+renames, or deletes, and rotations are kept only for the browser session.
+The complete guide is in
+.I docs/headless.md
+in the Spixr source tree.
+.PP
+Authentication modes:
+.TP
+\fItoken\fR (default)
+Spixr generates a random one-time token at startup and prints a URL of the
+form \fIbase\fR/#t=\fItoken\fR.
+The token appears only in the URL fragment, which browsers never send to the
+server or a proxy. The page exchanges it once for an
+.B HttpOnly
+.B SameSite=Strict
+session cookie (marked
+.B Secure
+over HTTPS or through a loopback proxy sending
+.BR "X\-Forwarded\-Proto: https" ).
+The first browser to open the link claims it; later attempts are rejected.
+The token, cookies, and viewer sessions live in memory only, so restarting
+Spixr invalidates the old link and all cookies. Use a new link (restart) to
+sign in another browser.
+.TP
+\fIopen\fR
+Persistent URL with no token and no cookie. Spixr prints a warning that
+anyone who can reach the URL can view and control the allowed folders. Use
+only on loopback or a trusted, access-controlled private network such as a
+Tailnet; never expose it to the public internet. It remains read-only with
+respect to image files.
+.PP
+Allowed roots: by default web clients may browse only the startup folder
+(the positional
+.I PATH
+argument, its containing folder for an image file, or
+.BR start_dir ).
+Configured
+.B [web] roots
+or repeated
+.B \-\-web\-root
+flags replace that default; every root must exist and be a directory, and
+the startup folder must be equal to or inside one of the roots or Spixr
+exits with an error before listening. Roots are resolved to canonical real
+paths, and containment is checked after symlink resolution, so a symlink
+cannot escape an allowed root. Folder opening, completion suggestions,
+image requests, and recents are all filtered to the allowed roots. Opening
+a folder from the browser updates the shared recent-folders state file
+(best effort).
+.PP
+The server binds to
+.BR "[web] bind"
+and
+.BR "[web] port"
+(default 127.0.0.1:7749), overridden by
+.BR \-\-web\-bind ,
+.BR \-\-web\-port ,
+and
+.BR \-\-web\-public\-url .
+It speaks plain HTTP; terminate HTTPS in Caddy, Tailscale Serve, or another
+reverse proxy on the same host (see
+.IR docs/headless.md ).
+.B \-\-web\-public\-url
+only changes the base of the printed startup URL. Each browser tab gets an
+independent viewer session; idle sessions expire after 30 minutes and at
+most 16 concurrent sessions are kept. Stop the server with
+.B Ctrl+C
+or
+.BR SIGTERM ;
+it shuts down gracefully. The startup lines (mode, listen address, URL, and
+warnings) are printed to standard output; request paths and tokens are not
+logged. Responses carry a strict Content Security Policy, API
+.B POST
+requests require a JSON content type and same-origin
+.B Origin
+when present, and no CORS headers are sent.
 .SH CONFIGURATION
 Spixr reads TOML from
 .I $XDG_CONFIG_HOME/spixr/config.toml
@@ -472,16 +612,31 @@ A missing file, or any TOML syntax or type error, is fatal (exit status 1).
 .TP
 Unknown keys
 Spixr prints a warning, ignores the key, and uses the rest of the file.
+This includes unknown keys inside the
+.B [web]
+table.
 .TP
 Invalid config values
-An invalid enumeration value, colour, out-of-range integer, or empty
+An invalid enumeration value, colour, out-of-range integer, invalid
+.B [web] bind
+address, invalid
+.B [web] public_url ,
+or empty
 .B start_dir
 produces a warning and that setting falls back to its built-in default.
+Empty or whitespace-only
+.B [web] roots
+entries and entries containing NUL are dropped with a warning; if a
+non-empty list has no valid entries left, the fallback is used.
 .TP
 Invalid command-line values
 An invalid command-line value produces a warning and falls back to the
 value from the configuration file, or to the built-in default if the config
 value is invalid too.
+.B \-\-web\-root
+occurrences replace the configured
+.B [web] roots
+list; an invalid value warns and falls back to the configured value.
 .PP
 Colours accept
 .B #rgb
@@ -558,6 +713,65 @@ is not part of this cache; it is bounded by
 \fBmax_image_megapixels\fR = \fI80\fR
 Maximum image size in megapixels (1\-1000); larger images are rejected
 before full decoding.
+.TP
+\fB[web] mode\fR = \fI"token"\fR
+Headless authentication mode:
+\fI"token"\fR
+(one-time URL fragment token, the default) or
+\fI"open"\fR
+(persistent URL without authentication; trusted networks only). Other values
+warn and fall back.
+.B \-\-headless=token
+or
+.B \-\-headless=open
+overrides this key for one run.
+.TP
+\fB[web] bind\fR = \fI"127.0.0.1"\fR
+Interface/IP address or hostname the headless HTTP server listens on. Must
+be an IPv4 or IPv6 literal or a hostname such as
+.IR localhost ;
+values containing
+.B :
+are accepted only as valid IPv6 literals. Invalid values warn and fall
+back. Overridden by
+.BR \-\-web\-bind .
+.TP
+\fB[web] port\fR = \fI7749\fR
+Port for the headless HTTP server (1\-65535). Out-of-range values warn and
+fall back. Overridden by
+.BR \-\-web\-port .
+.TP
+\fB[web] public_url\fR = \fI""\fR
+Optional public base URL printed in the headless startup link when running
+behind Caddy or Tailscale. Empty, or an
+.B http
+or
+.B https
+URL with a non-empty host and no query or fragment; a trailing slash is
+stripped. Invalid values warn and fall back. It changes only the printed
+URL, not the listen address or TLS. Overridden by
+.BR \-\-web\-public\-url .
+.TP
+\fB[web] roots\fR = unset (startup folder only)
+Folders web clients may browse, as an array of non-empty directory paths.
+Supports
+.B ~
+and
+.BR ~/... .
+When unset or empty, only the startup folder is allowed. Explicit roots
+replace that default, and the startup folder must be equal to or inside one
+of them or Spixr exits with an error. Roots are canonicalised and checked
+after symlink resolution. Overridden by repeatable
+.BR \-\-web\-root .
+.PP
+The viewer default keys above (sorting, filtering, mode, fit_upscale,
+resample, background, show_info, prefetch_count, and max_image_megapixels)
+also apply to headless web sessions. Desktop-only keys
+.BR fullscreen_on_start ,
+.BR decode_workers ,
+and
+.B memory_budget_mb
+have no effect in headless mode.
 .SS "Sort orders"
 .TP
 \fInatural\fR
@@ -659,13 +873,17 @@ creates it, and a missing default file is not an error.
 Recent folders opened through the prompt or launched at startup, up to four,
 listed when the prompt input is empty (the second path applies when
 .B XDG_STATE_HOME
-is unset or empty). Deleting this file only clears recent-folder history.
+is unset or empty). In headless web mode the server also records its startup
+folder and folders opened by web clients. Deleting this file only clears
+recent-folder history.
 .PP
 No other files are created or written. Spixr has no disk thumbnail cache,
 index, or database, and it never modifies, re-encodes, or deletes image
-files; in-memory rotations are not persisted. Uninstalling Spixr removes
-only the program, desktop entry, icon, and manual page, and leaves the
-configuration file and recent-folder state untouched.
+files; in-memory rotations are not persisted. Headless web mode adds no
+files: its one-time token, authentication cookies, and viewer sessions live
+only in server memory and are discarded on exit or restart. Uninstalling
+Spixr removes only the program, desktop entry, icon, and manual page, and
+leaves the configuration file and recent-folder state untouched.
 .SH "EXIT STATUS"
 .TP
 \fB0\fR
@@ -676,12 +894,13 @@ and
 .BR \-\-init\-config .
 .TP
 \fB1\fR
-Startup, configuration, filesystem, display backend, or window error, such
-as a missing or unusable \fIPATH\fR, a fatal explicit
+Startup, configuration, filesystem, display backend, window, or headless
+server error, such as a missing or unusable \fIPATH\fR, a fatal explicit
 .BR \-\-config ,
 an unreadable start directory or root folder, an invalid
 .BR SPIXR_BACKEND ,
-or a missing display.
+a missing display, a headless listen failure, or a startup folder outside
+.BR "[web] roots" .
 .TP
 \fB2\fR
 Command-line usage error, such as an unknown flag, a malformed flag value,
@@ -704,8 +923,15 @@ spixr --background '#000000' --fit-upscale
 spixr --config ~/.config/spixr/alt.toml
 spixr --init-config                   # write default config file
 SPIXR_BACKEND=wayland spixr ~/Pictures
+spixr --headless ~/Pictures           # headless web: one-time URL
+spixr --headless=open --web-port 8080 ~/Pictures
+spixr --headless --web-root ~/Pictures --web-root ~/Downloads ~/Pictures
+spixr --headless --web-public-url https://spixr.example.ts.net ~/Pictures
 .fi
 .SH "SEE ALSO"
+.B docs/headless.md
+for the complete headless web mode guide (Caddy, Tailscale, systemd,
+security, and troubleshooting);
 .B README.md
 in the Spixr source tree for full documentation, configuration reference,
 and project layout; the in-application help overlay (press

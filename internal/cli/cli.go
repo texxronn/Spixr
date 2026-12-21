@@ -11,6 +11,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"spixr/internal/config"
@@ -18,12 +19,62 @@ import (
 
 // Options is the result of parsing the command line.
 type Options struct {
-	Path        string // optional positional path (file or dir); "" if absent
-	ConfigPath  string // --config value; "" if not set
-	InitConfig  bool   // --init-config
-	ShowHelp    bool   // -h/--help
-	ShowVersion bool   // --version
-	Overrides   config.Overrides
+	Path         string // optional positional path (file or dir); "" if absent
+	ConfigPath   string // --config value; "" if not set
+	InitConfig   bool   // --init-config
+	ShowHelp     bool   // -h/--help
+	ShowVersion  bool   // --version
+	Headless     bool   // --headless (or --headless=token|open)
+	HeadlessMode string // explicit --headless=token|open value; "" otherwise
+	Overrides    config.Overrides
+}
+
+// headlessValue implements --headless as a boolean flag that also accepts
+// the explicit mode values "token" and "open".
+type headlessValue struct {
+	enabled bool
+	mode    string
+}
+
+func (h *headlessValue) String() string {
+	if h.mode != "" {
+		return h.mode
+	}
+	return strconv.FormatBool(h.enabled)
+}
+
+func (h *headlessValue) Set(value string) error {
+	h.enabled = false
+	h.mode = ""
+	switch value {
+	case "token", "open":
+		h.enabled = true
+		h.mode = value
+		return nil
+	}
+	enabled, err := strconv.ParseBool(value)
+	if err != nil {
+		return fmt.Errorf("want true, false, token, or open")
+	}
+	h.enabled = enabled
+	return nil
+}
+
+func (h *headlessValue) IsBoolFlag() bool { return true }
+
+// stringListValue implements a repeatable string flag.
+type stringListValue []string
+
+func (s *stringListValue) String() string {
+	if s == nil {
+		return ""
+	}
+	return strings.Join(*s, ",")
+}
+
+func (s *stringListValue) Set(value string) error {
+	*s = append(*s, value)
+	return nil
 }
 
 // Parse parses args, which must not include the program name.
@@ -42,6 +93,11 @@ type Options struct {
 // --random is a boolean alias for --mode: --random means random, while
 // --random=false selects normal mode. If both --mode and --random are given
 // with disagreeing values, Parse returns a conflict error.
+//
+// --headless enables headless web mode. A bare --headless (or =true) uses
+// the mode from the config file; --headless=token and --headless=open set
+// Overrides.WebMode explicitly; --headless=false disables headless mode.
+// --web-root is repeatable and collects each value into Overrides.WebRoots.
 func Parse(args []string, stderr io.Writer) (Options, error) {
 	// stderr is part of the documented API so callers can pass their
 	// diagnostic stream; Parse keeps output side-effect free and returns
@@ -72,6 +128,11 @@ func Parse(args []string, stderr io.Writer) (Options, error) {
 		workers       int
 		memoryMB      int
 		maxMegapixels int
+		headless      headlessValue
+		webBind       string
+		webPort       int
+		webPublicURL  string
+		webRoots      stringListValue
 	)
 
 	fs.StringVar(&configPath, "config", "", "path to config file")
@@ -94,6 +155,11 @@ func Parse(args []string, stderr io.Writer) (Options, error) {
 	fs.IntVar(&workers, "workers", 0, "number of decode workers")
 	fs.IntVar(&memoryMB, "memory-mb", 0, "preview cache budget in MiB")
 	fs.IntVar(&maxMegapixels, "max-megapixels", 0, "maximum image size in megapixels")
+	fs.Var(&headless, "headless", "run the headless web viewer (optional value: token or open)")
+	fs.StringVar(&webBind, "web-bind", "", "headless server bind address")
+	fs.IntVar(&webPort, "web-port", 0, "headless server port")
+	fs.StringVar(&webPublicURL, "web-public-url", "", "public base URL for headless mode")
+	fs.Var(&webRoots, "web-root", "allowed web root folder; repeatable")
 
 	flagArgs, positionals := splitArgs(fs, args)
 	if err := fs.Parse(flagArgs); err != nil {
@@ -191,6 +257,26 @@ func Parse(args []string, stderr io.Writer) (Options, error) {
 	if visited["max-megapixels"] {
 		opts.Overrides.MaxImageMegapixels = ptr(maxMegapixels)
 	}
+	if visited["headless"] {
+		opts.Headless = headless.enabled
+		opts.HeadlessMode = headless.mode
+		if headless.mode != "" {
+			opts.Overrides.WebMode = ptr(headless.mode)
+		}
+	}
+	if visited["web-bind"] {
+		opts.Overrides.WebBind = ptr(webBind)
+	}
+	if visited["web-port"] {
+		opts.Overrides.WebPort = ptr(webPort)
+	}
+	if visited["web-public-url"] {
+		opts.Overrides.WebPublicURL = ptr(webPublicURL)
+	}
+	if visited["web-root"] {
+		roots := append([]string(nil), []string(webRoots)...)
+		opts.Overrides.WebRoots = &roots
+	}
 
 	return opts, nil
 }
@@ -278,6 +364,8 @@ DESCRIPTION
     -mode or --mode).
 
     Spixr is keyboard-driven; press ? in app for the key summary.
+    With --headless, Spixr serves the web viewer instead of opening a
+    window; the [web] config section supplies its defaults.
 
 OPTIONS
     --config PATH           use PATH instead of the default config file
@@ -304,9 +392,18 @@ OPTIONS
     --memory-mb N           preview cache budget in MiB (32-4096)
     --max-megapixels N      maximum image size in megapixels (1-1000)
 
+    --headless[=MODE]       serve the web viewer without a window; MODE is
+                            token (one-time URL, default) or open (persistent,
+                            no authentication)
+    --web-bind ADDR         web server interface/IP (default: loopback)
+    --web-port N            web server port (default: 7749)
+    --web-public-url URL    public base URL for links behind a proxy
+    --web-root DIR          allowed folder for web clients; repeatable
+
 CONFIG
     $XDG_CONFIG_HOME/spixr/config.toml
     (~/.config/spixr/config.toml when XDG_CONFIG_HOME is unset)
+    [web] sets headless defaults: mode, bind, port, public_url, and roots.
 
 ENVIRONMENT
     SPIXR_BACKEND=auto|x11|wayland
@@ -321,4 +418,6 @@ EXAMPLES
     spixr --sort modified --info vacation/photo.jpg
     spixr --config /path/to/config.toml ~/Pictures
     spixr --init-config
+    spixr --headless ~/Pictures
+    spixr --headless=open --web-port 8080 ~/Pictures
 `

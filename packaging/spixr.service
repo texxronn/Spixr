@@ -1,0 +1,50 @@
+# Systemd user unit template for Spixr in headless web mode.
+#
+# This file is a template, not installed automatically. To use it:
+#
+#   1. Copy it to ~/.config/systemd/user/spixr.service
+#   2. Edit ExecStart below to match your binary path and folder, and add
+#      any flags or extra allowed roots you need. Examples:
+#
+#        ExecStart=%h/.local/bin/spixr --headless %h/Pictures
+#        ExecStart=%h/.local/bin/spixr --headless --web-bind 127.0.0.1 --web-port 7749 %h/Pictures
+#        ExecStart=%h/.local/bin/spixr --headless --web-root %h/Pictures --web-root %h/Downloads %h/Pictures
+#        ExecStart=%h/.local/bin/spixr --headless=open %h/Pictures   # no auth: only on a trusted network!
+#
+#      In token mode (the default) a fresh one-time URL is generated on every
+#      start. Read it from the user journal after starting the service:
+#
+#        journalctl --user -u spixr -n 20 --no-pager
+#
+#      Look for the "Open this one-time URL:" line. The first browser to open
+#      it claims the link; restart the service for a new link:
+#
+#        systemctl --user restart spixr
+#
+#   3. Enable and start it at login:
+#
+#        systemctl --user daemon-reload
+#        systemctl --user enable --now spixr
+#
+#      To keep the service running while you are logged out, run
+#      `loginctl enable-linger "$USER"` (optional).
+#
+# See docs/headless.md for Caddy/Tailscale proxying, allowed roots, security
+# notes, and troubleshooting. The binary is not required to be under
+# ~/.local/bin; adjust ExecStart if you installed it elsewhere.
+
+[Unit]
+Description=Spixr image viewer (headless web)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Edit the path and folder below. `%h` expands to your home directory.
+ExecStart=%h/.local/bin/spixr --headless %h/Pictures
+# Restart only on failure (for example a bind conflict or an invalid root).
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -22,27 +24,37 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
+// WebConfig holds settings for the headless web mode.
+type WebConfig struct {
+	Mode      string   `toml:"mode"`       // "token" default | "open"
+	Bind      string   `toml:"bind"`       // default "127.0.0.1"
+	Port      int      `toml:"port"`       // default 7749, range 1..65535
+	PublicURL string   `toml:"public_url"` // default "", optional http(s) base URL, normalized without trailing "/"
+	Roots     []string `toml:"roots"`      // default nil (startup folder only); "~"/"~/..." allowed
+}
+
 // Config holds the persistent user configuration for Spixr.
 //
 // The TOML file at $XDG_CONFIG_HOME/spixr/config.toml (default
 // ~/.config/spixr/config.toml) is decoded over a value obtained from
 // Default, so fields omitted from the file keep their built-in defaults.
 type Config struct {
-	StartDir           string `toml:"start_dir"`            // default "~/Pictures"
-	Mode               string `toml:"mode"`                 // "normal" | "random", default "normal"
-	Sort               string `toml:"sort"`                 // "natural" | "name" | "modified" | "ctime" | "ctime-oldest" | "size", default "natural"
-	Recursive          bool   `toml:"recursive"`            // default false
-	IncludeHidden      bool   `toml:"include_hidden"`       // default false
-	Wrap               bool   `toml:"wrap"`                 // default true
-	FullscreenOnStart  bool   `toml:"fullscreen_on_start"`  // default false
-	FitUpscale         bool   `toml:"fit_upscale"`          // default false
-	Background         string `toml:"background"`           // "#rgb" or "#rrggbb" hex, default "#12141a"
-	Resample           string `toml:"resample"`             // "auto" | "linear" | "nearest", default "auto"
-	ShowInfo           bool   `toml:"show_info"`            // default false
-	PrefetchCount      int    `toml:"prefetch_count"`       // neighbours each side, default 1, range 0..8
-	DecodeWorkers      int    `toml:"decode_workers"`       // default 1, range 1..4
-	MemoryBudgetMB     int    `toml:"memory_budget_mb"`     // preview-cache budget, default 64, range 32..4096
-	MaxImageMegapixels int    `toml:"max_image_megapixels"` // default 80, range 1..1000
+	StartDir           string    `toml:"start_dir"`            // default "~/Pictures"
+	Mode               string    `toml:"mode"`                 // "normal" | "random", default "normal"
+	Sort               string    `toml:"sort"`                 // "natural" | "name" | "modified" | "ctime" | "ctime-oldest" | "size", default "natural"
+	Recursive          bool      `toml:"recursive"`            // default false
+	IncludeHidden      bool      `toml:"include_hidden"`       // default false
+	Wrap               bool      `toml:"wrap"`                 // default true
+	FullscreenOnStart  bool      `toml:"fullscreen_on_start"`  // default false
+	FitUpscale         bool      `toml:"fit_upscale"`          // default false
+	Background         string    `toml:"background"`           // "#rgb" or "#rrggbb" hex, default "#12141a"
+	Resample           string    `toml:"resample"`             // "auto" | "linear" | "nearest", default "auto"
+	ShowInfo           bool      `toml:"show_info"`            // default false
+	PrefetchCount      int       `toml:"prefetch_count"`       // neighbours each side, default 1, range 0..8
+	DecodeWorkers      int       `toml:"decode_workers"`       // default 1, range 1..4
+	MemoryBudgetMB     int       `toml:"memory_budget_mb"`     // preview-cache budget, default 64, range 32..4096
+	MaxImageMegapixels int       `toml:"max_image_megapixels"` // default 80, range 1..1000
+	Web                WebConfig `toml:"web"`                  // headless web mode settings
 }
 
 // Overrides carries command-line values that take precedence over the loaded
@@ -63,6 +75,11 @@ type Overrides struct {
 	DecodeWorkers      *int
 	MemoryBudgetMB     *int
 	MaxImageMegapixels *int
+	WebMode            *string
+	WebBind            *string
+	WebPort            *int
+	WebPublicURL       *string
+	WebRoots           *[]string
 }
 
 // Default returns a fresh copy of the built-in configuration.
@@ -83,6 +100,13 @@ func Default() Config {
 		DecodeWorkers:      1,
 		MemoryBudgetMB:     64,
 		MaxImageMegapixels: 80,
+		Web: WebConfig{
+			Mode:      "token",
+			Bind:      "127.0.0.1",
+			Port:      7749,
+			PublicURL: "",
+			Roots:     nil,
+		},
 	}
 }
 
@@ -203,6 +227,12 @@ func Apply(base Config, ov Overrides) (Config, []string) {
 	setResolved(&warnings, "memory_budget_mb", "--memory-mb", &out.MemoryBudgetMB, base.MemoryBudgetMB, def.MemoryBudgetMB, ov.MemoryBudgetMB, normalizeRange(32, 4096))
 	setResolved(&warnings, "max_image_megapixels", "--max-megapixels", &out.MaxImageMegapixels, base.MaxImageMegapixels, def.MaxImageMegapixels, ov.MaxImageMegapixels, normalizeRange(1, 1000))
 
+	setResolved(&warnings, "web.mode", "--headless", &out.Web.Mode, base.Web.Mode, def.Web.Mode, ov.WebMode, normalizeWebMode)
+	setResolved(&warnings, "web.bind", "--web-bind", &out.Web.Bind, base.Web.Bind, def.Web.Bind, ov.WebBind, normalizeWebBind)
+	setResolved(&warnings, "web.port", "--web-port", &out.Web.Port, base.Web.Port, def.Web.Port, ov.WebPort, normalizeRange(1, 65535))
+	setResolved(&warnings, "web.public_url", "--web-public-url", &out.Web.PublicURL, base.Web.PublicURL, def.Web.PublicURL, ov.WebPublicURL, normalizeWebPublicURL)
+	resolveWebRoots(&warnings, base.Web.Roots, def.Web.Roots, ov.WebRoots, &out.Web.Roots)
+
 	if ov.Recursive != nil {
 		out.Recursive = *ov.Recursive
 	}
@@ -307,6 +337,137 @@ func normalizeResample(s string) (string, bool) {
 	default:
 		return "", false
 	}
+}
+
+func normalizeWebMode(s string) (string, bool) {
+	switch strings.TrimSpace(s) {
+	case "token":
+		return "token", true
+	case "open":
+		return "open", true
+	default:
+		return "", false
+	}
+}
+
+// normalizeWebBind accepts an IP literal (IPv4 or IPv6) or a hostname
+// consisting of ASCII letters, digits, hyphens, and dots.
+func normalizeWebBind(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", false
+	}
+	if net.ParseIP(s) != nil {
+		return s, true
+	}
+	if strings.Contains(s, ":") || !isHostname(s) {
+		return "", false
+	}
+	return s, true
+}
+
+func isHostname(s string) bool {
+	if len(s) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(s, ".") {
+		if len(label) == 0 || len(label) > 63 {
+			return false
+		}
+		if label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(label); i++ {
+			c := label[i]
+			if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+				(c >= '0' && c <= '9') || c == '-' {
+				continue
+			}
+			return false
+		}
+	}
+	return true
+}
+
+// normalizeWebPublicURL accepts an empty string or an http(s) base URL with
+// a host and no query or fragment, stripping trailing slashes.
+func normalizeWebPublicURL(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", true
+	}
+	if strings.ContainsAny(s, "?#") {
+		return "", false
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return "", false
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "", false
+	}
+	if u.Host == "" || u.Hostname() == "" {
+		return "", false
+	}
+	return strings.TrimRight(s, "/"), true
+}
+
+// resolveWebRoots validates web.roots (or the --web-root override list),
+// trims entries, and drops empty or NUL-containing entries with warnings.
+// An explicitly empty override clears the roots; an override whose entries
+// are all invalid falls back to the valid config roots or to the default.
+func resolveWebRoots(warnings *[]string, base, def []string, override *[]string, dst *[]string) {
+	if override != nil {
+		cleaned := cleanWebRoots(*override, "--web-root", warnings)
+		if len(cleaned) > 0 {
+			*dst = cleaned
+			return
+		}
+		if len(*override) == 0 {
+			*dst = nil
+			return
+		}
+		var baseWarnings []string
+		if baseCleaned := cleanWebRoots(base, "web.roots", &baseWarnings); len(baseCleaned) > 0 {
+			*warnings = append(*warnings, baseWarnings...)
+			*dst = baseCleaned
+			*warnings = append(*warnings, fmt.Sprintf(
+				"invalid --web-root %s: using config value %s",
+				formatValue(*override), formatValue(baseCleaned),
+			))
+			return
+		}
+		*dst = def
+		*warnings = append(*warnings, fmt.Sprintf(
+			"invalid --web-root %s: using default %s",
+			formatValue(*override), formatValue(def),
+		))
+		return
+	}
+	*dst = cleanWebRoots(base, "web.roots", warnings)
+}
+
+func cleanWebRoots(roots []string, source string, warnings *[]string) []string {
+	var out []string
+	for _, raw := range roots {
+		if strings.ContainsRune(raw, '\x00') {
+			*warnings = append(*warnings, fmt.Sprintf(
+				"invalid %s entry %s: contains NUL byte; ignoring",
+				source, strconv.Quote(raw),
+			))
+			continue
+		}
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			*warnings = append(*warnings, fmt.Sprintf(
+				"invalid %s entry %s: empty path; ignoring",
+				source, strconv.Quote(raw),
+			))
+			continue
+		}
+		out = append(out, trimmed)
+	}
+	return out
 }
 
 // normalizeBackground accepts "#rgb" or "#rrggbb" (case-insensitive) and
@@ -421,6 +582,19 @@ memory_budget_mb = 64
 
 # Maximum image size in megapixels (1-1000); larger images are skipped.
 max_image_megapixels = 80
+
+# Headless web mode (spixr --headless). See docs/headless.md.
+[web]
+# Authentication: "token" (one-time URL) or "open" (persistent URL, no auth).
+mode = "token"
+# Interface/IP and port for the built-in HTTP server.
+bind = "127.0.0.1"
+port = 7749
+# Public base URL printed when running behind Caddy/Tailscale (optional).
+public_url = ""
+# Folders web clients may browse; empty means only the startup folder.
+# Supports "~" and "~/...".
+# roots = ["~/Pictures", "~/Downloads"]
 `
 
 // WriteDefault writes DefaultTOML to path with mode 0644, creating parent
