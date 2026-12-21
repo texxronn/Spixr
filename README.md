@@ -1,6 +1,27 @@
 # Spixr
 
-Spixr is a keyboard-first, strictly read-only image viewer for Linux, written in Go with [Gio](https://gioui.org) (Wayland and X11). It is a focused single-image viewer: point it at a folder, move through images with the arrow keys or mouse wheel, zoom around the pointer, pan, and rotate in memory, and never touch an image file on disk. The same viewer can also run headless as a small local web server (`--headless`) for viewing your pictures from a browser, including over a private network such as Tailscale; see [Headless web mode](#headless-web-mode).
+Spixr is a keyboard-first, strictly read-only image viewer for Linux, written in Go. The same binary runs in two modes:
+
+- **Desktop viewer** — a native [Gio](https://gioui.org) window for Wayland and X11. Point it at a folder, move through images with the arrow keys or mouse wheel, zoom around the pointer, pan, and rotate in memory, without ever touching an image file on disk.
+- **Headless web viewer** — `spixr --headless` starts a small local web server and prints a URL. Open it in any browser, including on a phone or another machine on your Tailscale network. The browser UI is embedded in the binary, only allowed folders are served, and images are streamed read-only for the browser to render. It proxies cleanly through Caddy; see [Headless web mode](#headless-web-mode) and [docs/headless.md](docs/headless.md).
+
+## Two ways to run Spixr
+
+| | Desktop window | Headless web server |
+| --- | --- | --- |
+| **Start with** | `spixr ~/Pictures` | `spixr --headless ~/Pictures` |
+| **Runs where** | On your Linux desktop (Wayland or X11) | Anywhere on your network that can reach the server; browser can be local, on a phone, or on another Tailnet device |
+| **UI** | Native Gio window, event-driven and GPU-rendered | Embedded HTML/CSS/TypeScript client in your browser, Canvas-rendered |
+| **Controls** | Keyboard, mouse wheel, drag, double-click | Same controls in the browser, plus touch gestures and an auto-hiding toolbar |
+| **Access** | Local desktop session | One-time token URL by default; `--headless=open` gives a persistent no-auth URL for loopback/Caddy/Tailscale |
+| **Display/GPU** | Wayland/X11 display with EGL/OpenGL ES | No display server or GPU needed on the server; the browser does the rendering |
+| **Details** | [Keymap](#keymap) · [Viewing](#viewing) | [Headless web mode](#headless-web-mode) · [Headless guide](docs/headless.md) |
+
+```sh
+./spixr ~/Pictures                 # desktop window
+./spixr --headless ~/Pictures      # web server, one-time URL in the terminal
+./spixr --headless=open ~/Pictures # web server, persistent URL, no auth (private networks only)
+```
 
 Spixr v1.0 is built around a few firm principles:
 
@@ -16,7 +37,7 @@ Spixr v1.0 is built around a few firm principles:
 - Go 1.27 or newer (the version declared in `go.mod`).
 - A C compiler and `pkg-config` (Gio uses cgo).
 - Linux development libraries for Wayland and/or X11, `xkbcommon`, and OpenGL ES/EGL. Gio's own Linux CI, for example, installs Debian/Ubuntu packages such as `libwayland-dev`, `libx11-dev`, `libx11-xcb-dev`, `libxkbcommon-dev`, `libxkbcommon-x11-dev`, `libgles2-mesa-dev`, and `libegl1-mesa-dev`. Package names differ between distributions. If the build fails on missing headers or libraries, check Gio's documentation at [gioui.org](https://gioui.org) for the current dependency list.
-- At runtime, a Wayland compositor or X11 server with working EGL/OpenGL ES drivers (Mesa is typical).
+- Desktop mode needs a Wayland compositor or X11 server with working EGL/OpenGL ES drivers (Mesa is typical). Headless web mode needs no display server, compositor, or GPU at runtime; the unified binary still links the Gio shared libraries, and building from source still requires the development packages above.
 
 ### Build and run
 
