@@ -1,0 +1,371 @@
+# Spixr
+
+Spixr is a keyboard-first, strictly read-only image viewer for Linux, written in Go with [Gio](https://gioui.org) (Wayland and X11). It is a focused single-image viewer: point it at a folder, move through images with the arrow keys, zoom, pan, and rotate in memory, and never touch a file on disk.
+
+Spixr v1.0 is built around a few firm principles:
+
+- **Keyboard-first.** Every action has a key, and `?` shows the full keymap in the window.
+- **Strictly read-only.** Spixr never writes to image files or folders. It does not edit, save, or delete images, and in-memory rotation is never written back. The only file it ever creates is its own configuration file, when you ask for it with `--init-config`.
+- **Low resource use.** Event-driven redraw, only the current image kept at full resolution, a bounded preview cache, and background decoding that prioritises the image you are viewing.
+- **No library, index, or network.** Spixr browses the folder you give it and nothing else: no thumbnail database, no file watcher, no network access.
+
+## Building
+
+### Requirements
+
+- Go 1.27 or newer (the version declared in `go.mod`).
+- A C compiler and `pkg-config` (Gio uses cgo).
+- Linux development libraries for Wayland and/or X11, `xkbcommon`, and OpenGL ES/EGL. Gio's own Linux CI, for example, installs Debian/Ubuntu packages such as `libwayland-dev`, `libx11-dev`, `libx11-xcb-dev`, `libxkbcommon-dev`, `libxkbcommon-x11-dev`, `libgles2-mesa-dev`, and `libegl1-mesa-dev`. Package names differ between distributions. If the build fails on missing headers or libraries, check Gio's documentation at [gioui.org](https://gioui.org) for the current dependency list.
+- At runtime, a Wayland compositor or X11 server with working EGL/OpenGL ES drivers (Mesa is typical).
+
+### Build and run
+
+```sh
+go build -o spixr ./cmd/spixr
+./spixr
+```
+
+To install into `GOBIN` (or `GOPATH/bin` when `GOBIN` is unset):
+
+```sh
+go install ./cmd/spixr
+spixr
+```
+
+The version printed by `--version` can be stamped at build time:
+
+```sh
+go build -ldflags "-X main.version=1.0.0" -o spixr ./cmd/spixr
+go install -ldflags "-X main.version=1.0.0" ./cmd/spixr
+```
+
+### Display backend
+
+Spixr uses Gio, which supports both Wayland and X11. Choose the backend with the `SPIXR_BACKEND` environment variable:
+
+| Value | Behaviour |
+| --- | --- |
+| `auto` (default) | Prefers X11 when a reachable X display is advertised (`DISPLAY`); on a Wayland desktop this is normally XWayland. Otherwise uses native Wayland. |
+| `x11` | Force X11. Requires `DISPLAY`. |
+| `wayland` | Force native Wayland. Requires `WAYLAND_DISPLAY`. |
+
+`auto` prefers X11 deliberately. Gio's native Wayland backend draws into an integer-scaled buffer that a compositor on a fractional-scaled output (125%, 150%, and so on) downsamples afterwards. That breaks true physical-pixel 1:1 and makes the native-size limit of Fit mode disagree with real display pixels. X11, including XWayland, draws directly in physical display pixels, so `1:1` means one image pixel per real display pixel and Fit behaves consistently under fractional scaling. On integer-scaled displays (100%, 200%, ...), native Wayland is pixel-exact too; set `SPIXR_BACKEND=wayland` if you prefer it. If you force native Wayland on a fractional-scaled output, expect Gio's integer buffer scaling to apply.
+
+### Tests
+
+```sh
+go test ./...
+go test -race ./...
+```
+
+The race-enabled run is slower but worthwhile when changing the background decoding and prefetch pipeline.
+
+## Usage
+
+```
+spixr [flags] [file|folder]
+```
+
+With no path argument, Spixr opens `start_dir` from the configuration, which defaults to `~/Pictures`. A leading `~` or `~/...` in a path argument or in `start_dir` is expanded to your home directory.
+
+- **Folder argument:** opens that folder using the configured sort, recursive, and hidden-file settings.
+- **File argument:** opens the file's containing folder with that file selected. The file must be a supported image type.
+- **Default start directory:** if `~/Pictures` (the exact built-in default) is missing or is not a directory, Spixr prints a warning and falls back to your home directory. Any other missing or unreadable `start_dir` is an error.
+- **Missing or unusable path argument:** reported on stderr, exit status 1.
+
+### Flags
+
+Command-line values override the configuration file, which overrides built-in defaults. Flags accept one or two leading dashes, following Go's `flag` package conventions. Boolean flags accept an explicit value, so `--wrap=false`, `--recursive=false`, `--hidden=false`, `--fullscreen=false`, `--fit-upscale=false`, and `--info=false` override the config file just as their positive forms do. `--random=false` selects normal mode and is treated like `--mode normal`.
+
+| Flag | Config key | Description |
+| --- | --- | --- |
+| `--config PATH` | — | Read configuration from `PATH` instead of the default location. A missing or invalid file is fatal. Combined with `--init-config`, writes the default file to `PATH`. |
+| `--init-config` | — | Write a commented default configuration file to the default location (or to `--config PATH`) and exit. Refuses to overwrite an existing file. |
+| `--version` | — | Print `spixr <version>` and exit. |
+| `-h`, `--help` | — | Print help and exit. |
+| `--mode normal\|random` | `mode` | Start in ordered (`normal`) or shuffle-bag (`random`) mode. |
+| `--random` | `mode` | Shorthand for `--mode random`. Combining the two flags with conflicting values is an error. |
+| `--sort natural\|name\|modified\|size` | `sort` | Folder sort order. |
+| `--recursive` | `recursive` | Include images in subdirectories. |
+| `--hidden` | `include_hidden` | Include hidden files and directories (names starting with `.`). |
+| `--wrap` | `wrap` | Wrap navigation at the ends of the folder (default true). Use `--wrap=false` to disable. |
+| `--fullscreen` | `fullscreen_on_start` | Start in fullscreen. |
+| `--fit-upscale` | `fit_upscale` | Allow Fit mode to upscale images smaller than the window. |
+| `--info` | `show_info` | Show the info overlay on start. Use `--info=false` to hide it. |
+| `--background '#rrggbb'` | `background` | Letterbox background colour; accepts `#rgb` or `#rrggbb`. Quote it in the shell. |
+| `--resample auto\|linear\|nearest` | `resample` | Resampling filter; see [Resampling](#resampling). |
+| `--prefetch N` | `prefetch_count` | Number of neighbouring images prefetched on each side (0-8). |
+| `--workers N` | `decode_workers` | Number of decode workers (1-4). |
+| `--memory-mb N` | `memory_budget_mb` | Preview cache budget in MiB (32-4096). |
+| `--max-megapixels N` | `max_image_megapixels` | Reject images above this size in megapixels (1-1000). |
+
+At most one positional `file|folder` argument is accepted; extra positional arguments are a usage error.
+
+### Examples
+
+```sh
+spixr                                    # open ~/Pictures
+spixr ~/Photos/2026                      # open a folder
+spixr ~/Photos/2026/trip.jpg             # open the folder with trip.jpg selected
+spixr --mode random --sort modified      # random order, newest files first
+spixr --recursive --hidden ~/Pictures    # include subfolders and dot-files
+spixr --wrap=false --resample nearest    # stop at folder ends, crisp pixels when zoomed
+spixr --background '#000000' --fit-upscale
+spixr --config ~/.config/spixr/alt.toml
+spixr --init-config                      # write ~/.config/spixr/config.toml
+```
+
+### Exit status
+
+| Status | Meaning |
+| --- | --- |
+| `0` | Normal exit, including `--help`, `--version`, and `--init-config`. |
+| `1` | Startup, configuration, filesystem, or window error. |
+| `2` | Command-line usage error. |
+
+## Keymap
+
+| Key(s) | Action | Details |
+| --- | --- | --- |
+| `Left` | Previous image | Retraces history in random mode. |
+| `Right` | Next image | Draws from the shuffle bag in random mode. |
+| `Home` | First image | First in sorted order. In random mode, starts a fresh random cycle at that image. |
+| `End` | Last image | Last in sorted order. In random mode, starts a fresh random cycle at that image. |
+| `r` | Toggle random mode | Shuffle-bag order; keeps the current image. |
+| `+`, `=`, keypad `+` | Zoom in | 1.25x steps, centred on the viewport, up to 16x. |
+| `-`, keypad `-` | Zoom out | 1.25x steps; see [Zoom and pan](#zoom-and-pan). |
+| `0` | Fit to window | Shrinks large images to fit; does not upscale small images unless `fit_upscale` is enabled. |
+| `1` | Actual pixels (1:1) | One image pixel per physical display pixel. |
+| `h`, `j`, `k`, `l` | Pan | Left, down, up, right while zoomed. |
+| `Shift`+arrow keys | Pan | Same directions as `h`, `j`, `k`, `l`. |
+| `[` | Rotate 90° counter-clockwise | In memory only. |
+| `]` | Rotate 90° clockwise | In memory only. |
+| `\` | Rotate 180° | In memory only. |
+| `f`, `F11` | Toggle fullscreen | |
+| `Esc` | Close overlay or leave fullscreen | Closes an open prompt or help overlay first; otherwise leaves fullscreen. |
+| `i` | Toggle info overlay | |
+| `?` | Toggle help overlay | `Esc` or `?` closes the overlay; `q` quits Spixr. |
+| `o` | Open directory prompt | `Enter` opens, `Esc` cancels, `Backspace` deletes, `Ctrl+U` clears, `Ctrl+V` pastes. Also accepts an image file path. |
+| `F5` | Rescan current directory | Keeps the current image if it still exists. |
+| `q` | Quit | |
+
+## Viewing
+
+### Zoom and pan
+
+Moving to another image opens it fitted to the window: zoom resets to Fit and pan resets to the centre. Any rotation you applied to that image earlier in the session is kept.
+
+- **Fit (`0`):** scales the image to the largest size that fits the window. Small images are not upscaled unless `fit_upscale = true`. Fit is recalculated when the window is resized or the image is rotated.
+- **Actual pixels (`1`):** true 1:1. Each image pixel maps to one physical display pixel, independent of window size and display scaling.
+- **Manual zoom (`+`/`=` and keypad `+`, `-` and keypad `-`):** zooms in 1.25x steps from the current scale, anchored on the viewport centre so the middle of the view stays in place. Maximum zoom is 16x.
+- **Zooming out:** manual zoom is bounded below by the smaller of the fit scale and 1:1.
+  - With `fit_upscale = false`, one zoom-out step past the fit scale returns to Fit mode and resets the pan. Pressing `-` in Fit does nothing.
+  - With `fit_upscale = true`, a small image may be fitted larger than 1:1. Zooming out stops at 1:1 in Manual mode, so manual zoom never goes below actual pixels; it does not snap to the larger Fit size. When Fit itself is at or below 1:1 (a large image), zooming out still lands back in Fit.
+- **Pan (`h`, `j`, `k`, `l`, or `Shift`+arrow keys):** moves the image left, down, up, or right while zoomed. Panning is clamped to the image bounds: an image smaller than the viewport cannot be moved, and you cannot drag an edge inward past the viewport edge. Panning does not change the zoom mode. Pan resets when switching between Fit and other modes and when rotating.
+
+### Rotation
+
+- `[` rotates 90° counter-clockwise, `]` rotates 90° clockwise, and `\` rotates 180°. Rotations accumulate to 0, 90, 180, or 270 degrees clockwise.
+- **In memory only.** Rotation changes how the decoded image is displayed. Image files are never modified or re-encoded, and rotated pixels are never saved to disk.
+- **Remembered per image for the session.** Navigate away and back and the image is still shown with its rotation. Rotations are forgotten when Spixr exits.
+- **Dimensions and fit.** At 90° and 270° the effective width and height swap. Fit mode recalculates for the rotated dimensions.
+- **1:1 stays 1:1.** Actual-pixels mode remains one image pixel per physical display pixel after rotation.
+- **Manual zoom** keeps its zoom level across a rotation where that level is still valid and clamps it into the new valid range for the rotated dimensions. Pan resets to the centre.
+
+### Info and help overlays
+
+- `i` toggles the info overlay for the current image. It starts visible when `show_info = true` or `--info` is given.
+- `?` toggles the help overlay listing the keymap. `Esc` or `?` closes it; `q` quits Spixr.
+
+## Random mode
+
+Press `r` (or start with `--mode random` / `--random`) to browse in random order. Random mode uses a shuffle bag with history rather than independent random picks:
+
+- **Every image once per cycle.** The bag holds every image in the folder exactly once, in shuffled order. When the bag is empty, it is refilled with a fresh shuffle that avoids immediately repeating the image just shown (when the folder has more than one image).
+- **History and Back.** `Right` draws from the bag once you are at the tip of history. `Left` retraces the images you actually saw, even across cycle boundaries. At the very start of history, with `wrap = true`, `Left` pulls the last remaining image from the current bag, prepends it to history, and makes it current, so pressing `Right` afterwards returns you to where you were. With `wrap = false`, `Left` at the start of history and `Right` at the end of a finished cycle stay put.
+- **Toggling keeps the current image.** Turning random mode on starts a fresh bag with the current image as its first item. Turning it off returns to sorted order with the current image selected at its sorted position.
+- **Starting points.** Starting in random mode opens a random image first. `Home` and `End` jump to the first or last image in sorted order and start a fresh random cycle from that image while remaining in random mode.
+- **Single image.** With only one image in the folder, `Left` and `Right` do nothing.
+
+In normal mode, `Left` and `Right` follow sorted order and wrap around at the ends when `wrap = true`; with `wrap = false` they stop at the first and last image.
+
+## Folders, navigation, and sorting
+
+- **Directory prompt (`o`):** type a directory path (or an image file path to open its folder with that file selected). `Enter` opens it, `Esc` cancels, `Backspace` deletes the previous character, `Ctrl+U` clears the input, and `Ctrl+V` pastes. Relative paths resolve against the folder currently open; `~` and absolute paths work as well. Validation errors are shown inside the prompt so you can correct the path. Opening a path builds a fresh sequence for that folder in the current normal or random mode, clears the session's rotation and failure state, and drops cached previews. Opening an empty folder shows the empty-state screen.
+- **Empty folders:** launching on a folder with no supported images opens the viewer with an empty-state message rather than exiting. Press `o` to open another folder or `q` to quit.
+- **Rescan (`F5`):** rescans the current directory (including subdirectories when `recursive = true`) with the current settings. New images appear and removed ones disappear. If the current image still exists, it stays selected. If it vanished, normal mode selects the image now at the same sorted position (clamped to the last image if the folder shrank), and random mode selects a random image and starts a fresh cycle.
+- **Hidden entries:** files and directories whose names start with `.` are skipped unless `include_hidden = true` or `--hidden` is given.
+- **Subdirectories:** with `recursive = true` or `--recursive`, Spixr descends into real subdirectories. Directory symlinks are not followed, which avoids loops. Symlinks to regular image files are included; broken symlinks are skipped.
+- **Unreadable directories:** during a recursive scan, unreadable subdirectories are skipped. An unreadable root folder is an error.
+
+### Sorting
+
+| `sort` value | Order |
+| --- | --- |
+| `natural` | Case-insensitive natural order: runs of digits are compared numerically, so `img2.jpg` comes before `img10.jpg`. Leading zeros, letter case, and finally the full path break ties. |
+| `name` | Case-insensitive lexicographic order by file name. |
+| `modified` | Newest first, then natural order by name. |
+| `size` | Largest file first, then natural order by name. |
+
+## Supported formats
+
+| Format | Extensions | Notes |
+| --- | --- | --- |
+| JPEG | `.jpg`, `.jpeg` | EXIF auto-orientation applied. |
+| PNG | `.png` | Transparent areas show a subtle checkerboard blended with the `background` colour. |
+| WebP | `.webp` | EXIF auto-orientation applied when an EXIF chunk is present. |
+| BMP | `.bmp` | |
+| TIFF | `.tif`, `.tiff` | EXIF auto-orientation applied. |
+| GIF | `.gif` | First frame only; animations are not played. |
+
+Extensions are matched case-insensitively. For JPEG, TIFF, and WebP, EXIF orientation (1-8) is applied automatically so photos display the right way up.
+
+The pixel cap is checked from the image header before a full decode. Images larger than `max_image_megapixels` are rejected and reported with a message instead of being decoded.
+
+## Configuration
+
+Spixr reads TOML from `$XDG_CONFIG_HOME/spixr/config.toml`, or `~/.config/spixr/config.toml` when `XDG_CONFIG_HOME` is unset or empty.
+
+```sh
+spixr --init-config                      # write the default config to the standard location
+spixr --init-config --config PATH        # write it to PATH instead
+```
+
+`--init-config` creates parent directories, writes the commented default file with mode `0644`, and refuses to overwrite an existing file.
+
+### Precedence and error handling
+
+**Command-line flags > config file > built-in defaults.**
+
+- **Missing default config:** not an error. Built-in defaults are used silently.
+- **Broken default config:** if the default config file has TOML syntax or type errors, Spixr prints a warning and starts with built-in defaults.
+- **Explicit `--config PATH`:** a missing file or any TOML syntax or type error is fatal (exit status 1).
+- **Unknown keys:** Spixr prints a warning, ignores the key, and uses the rest of the file.
+- **Invalid values:** an invalid enum value, invalid colour, out-of-range integer, or empty `start_dir` in the config file produces a warning and that setting falls back to its built-in default. An invalid command-line value falls back to the value from the config file, or to the built-in default if the config value is invalid too, and warns.
+- **Colours:** `background` accepts `#rgb` or `#rrggbb` in either case and is normalised to lowercase `#rrggbb` (for example `#ABC` becomes `#aabbcc`).
+
+### Default file
+
+This is the file written by `spixr --init-config`:
+
+```toml
+# Spixr configuration.
+#
+# Default location: $XDG_CONFIG_HOME/spixr/config.toml
+#                   (~/.config/spixr/config.toml when XDG_CONFIG_HOME is unset)
+#
+# Command-line flags override values in this file.
+
+# Directory opened when Spixr starts without a path argument.
+# Supports "~" and "~/..." for the current user's home directory.
+start_dir = "~/Pictures"
+
+# Navigation mode: "normal" or "random".
+mode = "normal"
+
+# Sort order: "natural", "name", "modified", or "size".
+sort = "natural"
+
+# Include images in subdirectories.
+recursive = false
+
+# Include hidden files and directories (names starting with a dot).
+include_hidden = false
+
+# Wrap around at the start and end of the folder.
+wrap = true
+
+# Start the viewer in fullscreen mode.
+fullscreen_on_start = false
+
+# Allow fit mode to upscale images smaller than the window.
+fit_upscale = false
+
+# Letterbox background colour as "#rgb" or "#rrggbb".
+background = "#12141a"
+
+# Resampling filter: "auto", "linear", or "nearest".
+resample = "auto"
+
+# Show the image info overlay on start.
+show_info = false
+
+# Number of neighbouring images to prefetch on each side (0-8).
+prefetch_count = 1
+
+# Number of image decode workers (1-4).
+decode_workers = 1
+
+# Preview cache memory budget in MiB (32-4096).
+memory_budget_mb = 64
+
+# Maximum image size in megapixels (1-1000); larger images are skipped.
+max_image_megapixels = 80
+```
+
+### Key settings
+
+| Key | Default | Allowed values | Notes |
+| --- | --- | --- | --- |
+| `start_dir` | `"~/Pictures"` | Non-empty path | `~` and `~/...` expand to your home directory. The missing-default fallback to home applies only when this is left at the exact default. |
+| `mode` | `"normal"` | `"normal"`, `"random"` | Initial navigation mode. |
+| `sort` | `"natural"` | `"natural"`, `"name"`, `"modified"`, `"size"` | See [Sorting](#sorting). |
+| `recursive` | `false` | `true`, `false` | Scan subdirectories. |
+| `include_hidden` | `false` | `true`, `false` | Include dot-files and dot-directories. |
+| `wrap` | `true` | `true`, `false` | Wrap `Left`/`Right` at folder ends; also controls Back at the start of random history. |
+| `fullscreen_on_start` | `false` | `true`, `false` | Start fullscreen. |
+| `fit_upscale` | `false` | `true`, `false` | Let Fit upscale small images; keeps manual zoom at or above 1:1 when Fit is larger than 1:1. |
+| `background` | `"#12141a"` | `#rgb` or `#rrggbb` | Letterbox colour around the image; normalised to lowercase `#rrggbb`. |
+| `resample` | `"auto"` | `"auto"`, `"linear"`, `"nearest"` | See [Resampling](#resampling). |
+| `show_info` | `false` | `true`, `false` | Show the info overlay on start. |
+| `prefetch_count` | `1` | 0-8 | Neighbouring images to prefetch on each side (one previous and one next when set to 1; 0 disables prefetching). |
+| `decode_workers` | `1` | 1-4 | Number of background decode workers. |
+| `memory_budget_mb` | `64` | 32-4096 | Budget for the preview cache only. The current full-resolution image is not part of this cache; it is bounded by `max_image_megapixels`. |
+| `max_image_megapixels` | `80` | 1-1000 | Images above this pixel limit are rejected before full decoding. |
+
+### Resampling
+
+- `auto`: uses nearest-neighbour once zoomed to at least 2x native (two or more physical display pixels per image pixel), keeping pixel art crisp when magnified, and linear filtering at lower scales (Fit, 1:1, and moderate zoom).
+- `linear`: always uses linear filtering.
+- `nearest`: always uses nearest-neighbour sampling.
+
+## Resource model
+
+Spixr is designed to stay small and responsive on large folders and large images:
+
+- **Event-driven redraw.** The window redraws in response to input, resizes, and completed decodes. There is no continuous render loop while the viewer is idle.
+- **Full resolution only for the current image.** Only the image on screen is kept at full resolution. Neighbours are decoded in the background and reduced to previews immediately, so their full-resolution buffers are not retained. The current image's memory use is bounded by `max_image_megapixels`, which is checked from the image header before decoding.
+- **Screen-sized previews for neighbours.** Up to `prefetch_count` images on each side are decoded in the background into reduced-size previews and kept in a bounded LRU cache sized by `memory_budget_mb`. A preview appears immediately on navigation while the full-resolution decode finishes.
+- **Worker pool with cancellation.** Decoding runs on `decode_workers` background workers. The current image always takes priority over prefetches, and when you move to another image, pending work and results for the previous image are discarded. A decode already in progress cannot be interrupted mid-flight, but its result is dropped if it is no longer wanted.
+- **Nothing persistent.** No disk thumbnail cache, no index or database, no filesystem watcher, and no network access. The only persistent state is the optional configuration file you create yourself.
+
+## Project layout
+
+| Path | Purpose |
+| --- | --- |
+| `cmd/spixr/` | Program entry point: flags, configuration loading, display backend selection, start-directory resolution, `--init-config`. |
+| `internal/cli/` | Command-line flag parsing and usage text. |
+| `internal/config/` | Defaults, TOML loading, validation, override merging, default config generation. |
+| `internal/scan/` | Folder scanning, extension filtering, hidden and symlink rules, sorting. |
+| `internal/sequence/` | Ordered and random (shuffle-bag with history) navigation state. |
+| `internal/view/` | Pure zoom, pan, and rotation state machine. |
+| `internal/imaging/` | Decoding, EXIF auto-orientation, preview downscaling, transparency detection. |
+| `internal/loader/` | Background decode and prefetch workers with a bounded preview LRU cache. |
+| `internal/ui/` | Gio window, input handling, rendering, overlays, and prompts. |
+
+## Roadmap and non-goals
+
+Spixr 1.0 is deliberately narrow. The following are out of scope for v1:
+
+- A grid or thumbnail browser
+- Slideshows or autoplay
+- Editing, saving, or deleting images (including delete-to-trash)
+- Image formats beyond JPEG, PNG, WebP, BMP, TIFF, and GIF
+- A persistent library, index, disk thumbnail cache, or database
+- Network features or plugins
+
+These are possible directions for later releases, not commitments. In-memory-only rotation is a permanent design rule: Spixr does not write to image files.
+
+## License
+
+Spixr is released under the MIT License. Copyright (c) 2026 Spixr contributors. See [LICENSE](LICENSE) for the full license text.
