@@ -1,11 +1,11 @@
 # Spixr
 
-Spixr is a keyboard-first, strictly read-only image viewer for Linux, written in Go with [Gio](https://gioui.org) (Wayland and X11). It is a focused single-image viewer: point it at a folder, move through images with the arrow keys, zoom, pan, and rotate in memory, and never touch a file on disk.
+Spixr is a keyboard-first, strictly read-only image viewer for Linux, written in Go with [Gio](https://gioui.org) (Wayland and X11). It is a focused single-image viewer: point it at a folder, move through images with the arrow keys or mouse wheel, zoom around the pointer, pan, and rotate in memory, and never touch an image file on disk.
 
 Spixr v1.0 is built around a few firm principles:
 
-- **Keyboard-first.** Every action has a key, and `?` shows the full keymap in the window.
-- **Strictly read-only.** Spixr never writes to image files or folders. It does not edit, save, or delete images, and in-memory rotation is never written back. The only file it ever creates is its own configuration file, when you ask for it with `--init-config`.
+- **Keyboard-first, mouse-friendly.** Every action has a key, and `?` shows the full keymap in the window. The mouse wheel browses in Fit mode, zooms around the pointer in zoom modes, dragging pans, and double-clicking toggles Fit/1:1.
+- **Strictly read-only.** Spixr never writes to image files or folders. It does not edit, save, or delete images, and in-memory rotation is never written back. Spixr only writes its own optional configuration file (`--init-config`) and a small recent-folders state file (at most four directory paths); see [Files Spixr writes](#files-spixr-writes).
 - **Low resource use.** Event-driven redraw, only the current image kept at full resolution, a bounded preview cache, and background decoding that prioritises the image you are viewing.
 - **No library, index, or network.** Spixr browses the folder you give it and nothing else: no thumbnail database, no file watcher, no network access.
 
@@ -38,6 +38,40 @@ The version printed by `--version` can be stamped at build time:
 go build -ldflags "-X main.version=1.0.0" -o spixr ./cmd/spixr
 go install -ldflags "-X main.version=1.0.0" ./cmd/spixr
 ```
+
+### Install scripts
+
+For a per-user install into `~/.local` (no root required):
+
+```sh
+./scripts/install.sh
+```
+
+The script builds a stripped release binary from the current source tree, so Go and the Gio build dependencies above must be available. It installs:
+
+| File | Purpose |
+| --- | --- |
+| `$PREFIX/bin/spixr` | Executable (mode 0755). |
+| `$PREFIX/share/applications/spixr.desktop` | Desktop entry with image MIME types. |
+| `$PREFIX/share/icons/hicolor/scalable/apps/spixr.svg` | Application icon. |
+| `$PREFIX/share/man/man1/spixr.1` | Manual page. |
+
+Options and environment:
+
+- `--prefix DIR` (or `PREFIX=DIR`, default `$HOME/.local`), `--bindir DIR` (default `$PREFIX/bin`).
+- `--no-desktop` skips the desktop entry and icon; `--no-man` skips the manual page.
+- `VERSION=...` overrides the version stamped into the binary (by default it is read from `cmd/spixr/main.go`).
+- `-h` / `--help` prints script usage.
+
+If `$BINDIR` is not on your `PATH`, the installer prints the line to add. The desktop entry uses `Exec=spixr %f`, so keep `$BINDIR` on `PATH` for launcher integration. The installer refreshes the desktop and icon caches when the usual tools are available.
+
+To remove installed files (configuration and recent-folder state are left untouched):
+
+```sh
+./scripts/uninstall.sh [--prefix DIR] [--bindir DIR]
+```
+
+A small `Makefile` wraps the common tasks: `make build`, `make test`, `make race`, `make vet`, `make install [PREFIX=...]`, `make uninstall [PREFIX=...]`, and `make clean`.
 
 ### Display backend
 
@@ -145,9 +179,13 @@ spixr --init-config                      # write ~/.config/spixr/config.toml
 | `Esc` | Close overlay or leave fullscreen | Closes an open prompt or help overlay first; otherwise leaves fullscreen. |
 | `i` | Toggle info overlay | |
 | `?` | Toggle help overlay | `Esc` or `?` closes the overlay; `q` quits Spixr. |
-| `o` | Open directory prompt | `Enter` opens, `Esc` cancels, `Backspace` deletes, `Ctrl+U` clears, `Ctrl+V` pastes. Also accepts an image file path. |
+| `o` | Open folder prompt | `Enter` opens the typed path (or the highlighted recent folder when the input is empty), `Esc` cancels, `Backspace` deletes, `Ctrl+U` clears, `Ctrl+V` pastes, `Tab` accepts the highlighted suggestion, `Up`/`Down` move through suggestions. Also accepts an image file path. |
 | `F5` | Rescan current directory | Keeps the current image if it still exists. |
 | `q` | Quit | |
+| Wheel (Fit mode) | Previous / next image | Scroll up/left for previous, down/right for next. |
+| Wheel (zoom modes) | Zoom around the pointer | 1.25x per notch; horizontal scroll pans. |
+| Primary drag (zoom modes) | Pan the image | Clamped to the image bounds. |
+| Double-click | Toggle Fit / 1:1 | Fit switches to 1:1; any zoom mode returns to Fit. |
 
 ## Viewing
 
@@ -163,6 +201,16 @@ Moving to another image opens it fitted to the window: zoom resets to Fit and pa
   - With `fit_upscale = true`, a small image may be fitted larger than 1:1. Zooming out stops at 1:1 in Manual mode, so manual zoom never goes below actual pixels; it does not snap to the larger Fit size. When Fit itself is at or below 1:1 (a large image), zooming out still lands back in Fit.
 - **Pan (`h`, `j`, `k`, `l`, or `Shift`+arrow keys):** moves the image left, down, up, or right while zoomed. Panning is clamped to the image bounds: an image smaller than the viewport cannot be moved, and you cannot drag an edge inward past the viewport edge. Panning does not change the zoom mode. Pan resets when switching between Fit and other modes and when rotating.
 
+### Mouse
+
+Mouse actions follow the current zoom mode and are ignored while the prompt or help overlay is open.
+
+- **Fit mode (regular browsing):** the wheel scrolls through images. Each notch moves exactly one image: down/right for next, up/left for previous, matching the `Right` and `Left` keys. Trackpad scrolling accumulates before triggering a step, and a short cooldown prevents momentum scrolling from racing through a folder.
+- **Zoom modes (Actual pixels `1` and Manual zoom):** the vertical wheel zooms in and out in 1.25x steps **around the pointer**, so the spot under the cursor stays in place. Zooming out past the fit scale lands back in Fit, after which the wheel browses images again. Horizontal wheel or two-finger horizontal scrolling pans left/right (on X11, `Shift`+wheel arrives as horizontal scroll).
+- **Panning by drag:** press and hold the primary (left) mouse button in a zoom mode and drag to pan. Dragging in Fit mode does nothing.
+- **Double-click:** toggles between Fit and 1:1. A double-click in Fit switches to Actual pixels; a double-click in Actual or Manual zoom returns to Fit and the wheel resumes browsing.
+- **One notch, one step:** Gio's X11 backend reports both the press and release of wheel buttons as scroll events. Spixr filters the duplicate release half on X11 so one physical wheel notch performs one zoom or navigation step.
+
 ### Rotation
 
 - `[` rotates 90° counter-clockwise, `]` rotates 90° clockwise, and `\` rotates 180°. Rotations accumulate to 0, 90, 180, or 270 degrees clockwise.
@@ -175,7 +223,7 @@ Moving to another image opens it fitted to the window: zoom resets to Fit and pa
 ### Info and help overlays
 
 - `i` toggles the info overlay for the current image. It starts visible when `show_info = true` or `--info` is given.
-- `?` toggles the help overlay listing the keymap. `Esc` or `?` closes it; `q` quits Spixr.
+- `?` toggles the help overlay listing the keymap and mouse controls. `Esc` or `?` closes it; `q` quits Spixr.
 
 ## Random mode
 
@@ -191,7 +239,11 @@ In normal mode, `Left` and `Right` follow sorted order and wrap around at the en
 
 ## Folders, navigation, and sorting
 
-- **Directory prompt (`o`):** type a directory path (or an image file path to open its folder with that file selected). `Enter` opens it, `Esc` cancels, `Backspace` deletes the previous character, `Ctrl+U` clears the input, and `Ctrl+V` pastes. Relative paths resolve against the folder currently open; `~` and absolute paths work as well. Validation errors are shown inside the prompt so you can correct the path. Opening a path builds a fresh sequence for that folder in the current normal or random mode, clears the session's rotation and failure state, and drops cached previews. Opening an empty folder shows the empty-state screen.
+- **Open prompt (`o`):** type a directory path (or an image file path to open its folder with that file selected). Relative paths resolve against the folder currently open; `~` and absolute paths work as well. Validation errors are shown inside the prompt so you can correct the path. Opening a path builds a fresh sequence for that folder in the current normal or random mode, clears the session's rotation and failure state, and drops cached previews. Opening an empty folder shows the empty-state screen.
+
+  Prompt keys: `Enter` opens the typed path (or, while the input is empty, the highlighted recent folder), `Esc` cancels, `Backspace` deletes the previous character, `Ctrl+U` clears the input, and `Ctrl+V` pastes.
+- **Directory-name completion:** as you type a path, the prompt lists up to five matching subdirectories of the directory part you have typed. `Up`/`Down` (or `Shift+Tab`) move the highlight; `Tab` accepts the highlighted completion (filling in the directory name and a trailing `/`), after which the list shows that directory's subdirectories so you can keep descending. Completions work for relative paths, absolute paths, and `~/...`; hidden directories are listed only when the typed name starts with `.`; symlinks to directories are included. Typing `Enter` on a partial directory name does not auto-open the highlight: press `Tab` first, or finish the name. Files are not completed, but a typed image file path still opens normally with `Enter`.
+- **Recent folders:** when the prompt input is empty it lists up to four recently opened folders, most recent first, selectable with `Up`/`Down`. `Tab` fills the highlighted path into the input; `Enter` opens it directly. Folders are remembered automatically when Spixr starts on them and whenever the open prompt switches to a new folder; entries that no longer exist are dropped. The list is stored in `$XDG_STATE_HOME/spixr/recent.json` (see [Files Spixr writes](#files-spixr-writes)).
 - **Empty folders:** launching on a folder with no supported images opens the viewer with an empty-state message rather than exiting. Press `o` to open another folder or `q` to quit.
 - **Rescan (`F5`):** rescans the current directory (including subdirectories when `recursive = true`) with the current settings. New images appear and removed ones disappear. If the current image still exists, it stays selected. If it vanished, normal mode selects the image now at the same sorted position (clamped to the last image if the folder shrank), and random mode selects a random image and starts a fresh cycle.
 - **Hidden entries:** files and directories whose names start with `.` are skipped unless `include_hidden = true` or `--hidden` is given.
@@ -329,6 +381,17 @@ max_image_megapixels = 80
 - `linear`: always uses linear filtering.
 - `nearest`: always uses nearest-neighbour sampling.
 
+## Files Spixr writes
+
+Spixr is strictly read-only with respect to images. The only files it writes are its own small state files:
+
+| File | When | Contents |
+| --- | --- | --- |
+| `$XDG_CONFIG_HOME/spixr/config.toml` (or `~/.config/spixr/config.toml`) | Only when you run `spixr --init-config` (or install a custom config yourself). | Commented default configuration. Spixr reads the file at startup but never rewrites it. |
+| `$XDG_STATE_HOME/spixr/recent.json` (or `~/.local/state/spixr/recent.json`) | Automatically at startup and when the open prompt switches to a new folder. | JSON array of at most four existing directory paths, most recent first. Written atomically with mode 0644. Delete it at any time to clear recent folders. |
+
+Missing or corrupt recent-folder state is ignored. Unwritable state locations never prevent viewing images. `scripts/uninstall.sh` removes only installed program files and leaves both files untouched. Image files are never written, renamed, or deleted.
+
 ## Resource model
 
 Spixr is designed to stay small and responsive on large folders and large images:
@@ -337,7 +400,7 @@ Spixr is designed to stay small and responsive on large folders and large images
 - **Full resolution only for the current image.** Only the image on screen is kept at full resolution. Neighbours are decoded in the background and reduced to previews immediately, so their full-resolution buffers are not retained. The current image's memory use is bounded by `max_image_megapixels`, which is checked from the image header before decoding.
 - **Screen-sized previews for neighbours.** Up to `prefetch_count` images on each side are decoded in the background into reduced-size previews and kept in a bounded LRU cache sized by `memory_budget_mb`. A preview appears immediately on navigation while the full-resolution decode finishes.
 - **Worker pool with cancellation.** Decoding runs on `decode_workers` background workers. The current image always takes priority over prefetches, and when you move to another image, pending work and results for the previous image are discarded. A decode already in progress cannot be interrupted mid-flight, but its result is dropped if it is no longer wanted.
-- **Nothing persistent.** No disk thumbnail cache, no index or database, no filesystem watcher, and no network access. The only persistent state is the optional configuration file you create yourself.
+- **Nothing persistent beyond small state files.** No disk thumbnail cache, no index or database, no filesystem watcher, and no network access. Persistent state is limited to the optional configuration file and the recent-folders list (at most four paths); see [Files Spixr writes](#files-spixr-writes).
 
 ## Project layout
 
@@ -351,7 +414,13 @@ Spixr is designed to stay small and responsive on large folders and large images
 | `internal/view/` | Pure zoom, pan, and rotation state machine. |
 | `internal/imaging/` | Decoding, EXIF auto-orientation, preview downscaling, transparency detection. |
 | `internal/loader/` | Background decode and prefetch workers with a bounded preview LRU cache. |
-| `internal/ui/` | Gio window, input handling, rendering, overlays, and prompts. |
+| `internal/recent/` | XDG recent-folders state file (load, add, atomic save, max 4). |
+| `internal/ui/` | Gio window, keyboard/mouse input, rendering, overlays, open prompt, completion, and recent folders. |
+| `scripts/` | `install.sh` and `uninstall.sh` for per-user installation of the binary, desktop entry, icon, and man page. |
+| `packaging/` | Freedesktop desktop entry (`spixr.desktop`). |
+| `assets/` | Application icon (`spixr.svg`). |
+| `docs/` | Manual page (`spixr.1`). |
+| `Makefile` | Convenience targets: `build`, `test`, `race`, `vet`, `install`, `uninstall`, `clean`. |
 
 ## Roadmap and non-goals
 

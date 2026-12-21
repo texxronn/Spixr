@@ -1,0 +1,660 @@
+.TH SPIXR 1 "2026-12-21" "Spixr 1.0.0" "User Commands"
+.SH NAME
+spixr \- keyboard-first, strictly read-only image viewer
+.SH SYNOPSIS
+.B spixr
+[\fIOPTIONS\fR] [\fIPATH\fR]
+.SH DESCRIPTION
+.B spixr
+is a keyboard-first, strictly read-only single-image viewer for Linux,
+written in Go with Gio. It runs on Wayland and X11 and is built around a
+single image at a time: open a folder, move through images with the arrow
+keys, zoom, pan, and rotate them in memory, without ever modifying a file
+on disk.
+.PP
+\fIPATH\fR is an optional positional argument naming an image file or a
+folder. If \fIPATH\fR is a folder, Spixr opens it using the configured sort,
+recursive, and hidden-file settings. If \fIPATH\fR is an image file, Spixr
+opens the file's containing folder with that file selected; the file must
+be a supported image type. With no \fIPATH\fR, Spixr opens
+.B start_dir
+from its configuration file, which defaults to
+.IR ~/Pictures .
+A leading
+.B ~
+or
+.B ~/
+in \fIPATH\fR or
+.B start_dir
+is expanded to the user's home directory. If the exact built-in default
+.B ~/Pictures
+is missing or is not a directory, Spixr prints a warning and falls back to
+the home directory; any other missing or unreadable
+.B start_dir
+is an error. A missing or unusable \fIPATH\fR is reported on standard error
+and exits with status 1.
+.PP
+Supported formats are JPEG (\fI.jpg\fR, \fI.jpeg\fR), PNG (\fI.png\fR),
+WebP (\fI.webp\fR), BMP (\fI.bmp\fR), TIFF (\fI.tif\fR, \fI.tiff\fR), and
+GIF (\fI.gif\fR, first frame only). Extensions are matched
+case-insensitively. EXIF auto-orientation is applied to JPEG, TIFF, and WebP
+images. The pixel limit set by
+.B max_image_megapixels
+is checked from the image header before a full decode; larger images are
+rejected and reported instead of being decoded.
+.PP
+Spixr is strictly read-only: it never edits, saves, re-encodes, or deletes
+image files, and in-memory rotation is never written back. It has no
+thumbnail database, index, file watcher, or network access. It keeps only
+the current image at full resolution, decodes neighbours into a bounded
+preview cache on background workers, and redraws on demand rather than
+running a continuous render loop.
+.PP
+Flags accept one or two leading dashes, following Go's
+.B flag
+package conventions (for example
+.B \-\-mode
+or
+.BR \-mode ).
+Flags may appear before or after \fIPATH\fR, and
+.B \-\-
+terminates flag parsing so that a path beginning with a dash can be given.
+Boolean flags accept an explicit value, so
+.BR \-\-wrap=false ,
+.BR \-\-recursive=false ,
+.BR \-\-info=false ,
+and
+.B \-\-random=false
+override the configuration just as their positive forms do. At most one
+positional \fIPATH\fR is accepted; extra positional arguments are a usage
+error.
+.SH OPTIONS
+.TP
+\fB\-\-config\fR \fIPATH\fR
+Read configuration from \fIPATH\fR instead of the default location. A
+missing or invalid file is fatal (exit status 1). Combined with
+.BR \-\-init\-config ,
+writes the default configuration file to \fIPATH\fR.
+.TP
+\fB\-\-init\-config\fR
+Write a commented default configuration file to the default location (or to
+the \fIPATH\fR given with
+.BR \-\-config ),
+creating parent directories as needed, and exit with status 0. Refuses to
+overwrite an existing file.
+.TP
+\fB\-\-version\fR
+Print
+.B spixr
+followed by the version and exit with status 0.
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print command-line help and exit with status 0.
+.TP
+\fB\-\-mode\fR \fInormal\fR|\fIrandom\fR
+Start in ordered (\fInormal\fR) or shuffle-bag (\fIrandom\fR) mode.
+Corresponds to the
+.B mode
+configuration key. Default: \fInormal\fR.
+.TP
+\fB\-\-random\fR[\fI=BOOL\fR]
+Shorthand for
+.BR "\-\-mode random" ;
+.B \-\-random=false
+selects normal mode and is treated like
+.BR "\-\-mode normal" .
+Combining
+.B \-\-mode
+and
+.B \-\-random
+with conflicting values is a usage error (exit status 2).
+.TP
+\fB\-\-sort\fR \fInatural\fR|\fIname\fR|\fImodified\fR|\fIsize\fR
+Folder sort order. Corresponds to the
+.B sort
+configuration key. Default: \fInatural\fR. See
+.B "Sort orders"
+under
+.BR CONFIGURATION .
+.TP
+\fB\-\-recursive\fR[\fI=BOOL\fR]
+Include images in subdirectories. Real subdirectories are scanned;
+directory symlinks are not followed, symlinks to regular image files are
+included, and broken symlinks are skipped. Unreadable subdirectories are
+skipped during a recursive scan. Corresponds to
+.BR recursive .
+.TP
+\fB\-\-hidden\fR[\fI=BOOL\fR]
+Include hidden files and directories (names starting with a dot).
+Corresponds to
+.BR include_hidden .
+.TP
+\fB\-\-wrap\fR[\fI=BOOL\fR]
+Wrap navigation around the ends of the folder (default: true). Use
+.B \-\-wrap=false
+to stop at the first and last image. Also controls Back at the start of
+random-mode history. Corresponds to
+.BR wrap .
+.TP
+\fB\-\-fullscreen\fR[\fI=BOOL\fR]
+Start the viewer in fullscreen mode. Corresponds to
+.BR fullscreen_on_start .
+.TP
+\fB\-\-fit\-upscale\fR[\fI=BOOL\fR]
+Allow Fit mode to upscale images smaller than the window. Corresponds to
+.BR fit_upscale .
+.TP
+\fB\-\-info\fR[\fI=BOOL\fR]
+Show the image info overlay on start. Use
+.B \-\-info=false
+to hide it. Corresponds to
+.BR show_info .
+.TP
+\fB\-\-background\fR \fICOLOR\fR
+Letterbox background colour, as
+.B #rgb
+or
+.BR #rrggbb .
+Quote it in the shell. Corresponds to
+.BR background .
+Default: \fI#12141a\fR.
+.TP
+\fB\-\-resample\fR \fIauto\fR|\fIlinear\fR|\fInearest\fR
+Resampling filter. Corresponds to
+.BR resample .
+Default: \fIauto\fR, which uses linear filtering at Fit, 1:1, and moderate
+zoom scales, and nearest-neighbour once zoomed to at least 2x native (two or
+more physical display pixels per image pixel) so magnified pixel art stays
+crisp. \fIlinear\fR always uses linear filtering; \fInearest\fR always uses
+nearest-neighbour sampling.
+.TP
+\fB\-\-prefetch\fR \fIN\fR
+Number of neighbouring images prefetched on each side (0\-8). 0 disables
+prefetching. Corresponds to
+.BR prefetch_count .
+Default: 1.
+.TP
+\fB\-\-workers\fR \fIN\fR
+Number of background decode workers (1\-4). Corresponds to
+.BR decode_workers .
+Default: 1.
+.TP
+\fB\-\-memory\-mb\fR \fIN\fR
+Preview cache budget in MiB (32\-4096). The current full-resolution image
+is not counted against this cache. Corresponds to
+.BR memory_budget_mb .
+Default: 64.
+.TP
+\fB\-\-max\-megapixels\fR \fIN\fR
+Reject images larger than \fIN\fR megapixels (1\-1000). The limit is checked
+from the header before decoding. Corresponds to
+.BR max_image_megapixels .
+Default: 80.
+.SH KEYBOARD
+Spixr is designed to be driven entirely from the keyboard. Press
+.B ?
+in the viewer to display the same keymap as an overlay. Letter shortcuts
+are unmodified lowercase keys; Ctrl, Alt, and Super combinations are left
+to the desktop.
+.TP
+\fBLeft\fR, \fBRight\fR
+Previous and next image. In normal mode this follows sorted order and wraps
+at the ends when
+.B wrap
+is true; with
+.B wrap
+disabled it stops at the first and last image. In random mode,
+.B Right
+draws from the shuffle bag and
+.B Left
+retraces the history of images actually shown. With only one image in the
+folder, both keys do nothing. Moving to another image opens it fitted to
+the window: zoom resets to Fit and pan resets to the centre, while any
+rotation applied to that image earlier in the session is kept.
+.TP
+\fBHome\fR, \fBEnd\fR
+Jump to the first or last image in sorted order. In random mode this starts
+a fresh random cycle at that image while remaining in random mode.
+.TP
+\fBr\fR
+Toggle random mode, keeping the current image. Random mode uses a
+shuffle-bag with history rather than independent random picks: the bag
+holds every image in the folder exactly once in shuffled order, and when it
+is empty it is refilled with a fresh shuffle that avoids immediately
+repeating the image just shown (when the folder has more than one image).
+.B Right
+draws from the bag once you are at the tip of history;
+.B Left
+retraces the images you actually saw, even across cycle boundaries. At the
+very start of history, with
+.B wrap
+enabled,
+.B Left
+pulls the last remaining image from the current bag, prepends it to
+history, and makes it current, so pressing
+.B Right
+afterwards returns to where you were; with
+.B wrap
+disabled,
+.B Left
+at the start of history and
+.B Right
+at the end of a finished cycle stay put. Turning random mode on starts a
+fresh bag with the current image as its first item; turning it off returns
+to sorted order with the current image selected at its sorted position.
+Starting in random mode opens a random image first.
+.TP
+\fB+\fR, \fB=\fR, keypad \fB+\fR
+Zoom in 1.25x steps from the current scale, anchored on the viewport centre
+so the middle of the view stays in place, up to a maximum of 16x.
+.TP
+\fB\-\fR, keypad \fB\-\fR
+Zoom out in 1.25x steps. Manual zoom is bounded below by the smaller of the
+fit scale and 1:1. With
+.B fit_upscale
+disabled, one zoom-out step past the fit scale returns to Fit mode and
+resets the pan; pressing
+.B \-
+in Fit mode does nothing. With
+.B fit_upscale
+enabled, a small image may be fitted larger than 1:1: zooming out stops at
+1:1 in Manual mode rather than snapping to the larger Fit size. When Fit
+itself is at or below 1:1 (a large image), zooming out still lands back in
+Fit.
+.TP
+\fB0\fR
+Fit to window: scale the image to the largest size that fits the window.
+Small images are not upscaled unless
+.B fit_upscale
+is true. Fit is recalculated when the window is resized or the image is
+rotated.
+.TP
+\fB1\fR
+Actual pixels (1:1): one image pixel per physical display pixel,
+independent of window size and display scaling.
+.TP
+\fBh\fR, \fBj\fR, \fBk\fR, \fBl\fR
+Pan left, down, up, and right while zoomed. Panning is clamped to the image
+bounds: an image smaller than the viewport cannot be moved, and an edge
+cannot be dragged inward past the viewport edge. Panning does not change
+the zoom mode. Pan resets when switching between Fit and other zoom modes
+and when rotating.
+.TP
+\fBShift\fR+arrow keys
+Pan in the same directions as
+.BR h ,
+.BR j ,
+.BR k ,
+and
+.BR l .
+.TP
+\fB[\fR, \fB]\fR, \fB\e\fR
+Rotate 90 degrees counter-clockwise, 90 degrees clockwise, and 180 degrees
+respectively. Rotations accumulate to 0, 90, 180, or 270 degrees clockwise.
+Rotation is in memory only: it changes how the decoded image is displayed,
+the image file is never modified, re-encoded, or saved, and rotated pixels
+are never written to disk. Rotation is remembered per image for the
+session, so navigating away and back still shows the rotation, and is
+forgotten when Spixr exits. At 90 and 270 degrees the effective width and
+height swap, Fit recalculates, and Actual pixels stays 1:1. Manual zoom
+keeps its zoom level across a rotation where that level is still valid and
+clamps it into the new valid range; pan resets to the centre.
+.TP
+\fBf\fR, \fBF11\fR
+Toggle fullscreen.
+.TP
+\fBEsc\fR
+Close an open overlay first: if the folder prompt is open it is cancelled,
+and if the help overlay is open only the help overlay is closed. Otherwise,
+leave fullscreen if fullscreen is active. With no overlay open and not in
+fullscreen,
+.B Esc
+does nothing.
+.TP
+\fBi\fR
+Toggle the info overlay for the current image. It starts visible when
+.B show_info
+is true or
+.B \-\-info
+is given.
+.TP
+\fB?\fR
+Toggle the help overlay listing the keymap. While the help overlay is
+open,
+.B Esc
+or
+.B ?
+closes it,
+.B q
+quits Spixr rather than only closing the overlay, and other keys are
+ignored.
+.TP
+\fBo\fR
+Open the folder prompt. See
+.B "OPENING FOLDERS"
+below.
+.TP
+\fBF5\fR
+Rescan the current directory (including subdirectories when
+.B recursive
+is enabled) with the current settings. New images appear and removed
+images disappear. If the current image still exists it stays selected. If
+it vanished, normal mode selects the image now at the same sorted position
+(clamped to the last image if the folder shrank), and random mode selects a
+random image and starts a fresh cycle.
+.TP
+\fBq\fR
+Quit Spixr immediately. This also works while the help overlay is open.
+There is no confirmation, and nothing is written to your image files.
+.SH MOUSE
+.TP
+Fit mode
+The mouse wheel scrolls to the previous or next image.
+.TP
+Zoom modes (Actual pixels 1:1 and Manual zoom)
+The mouse wheel zooms around the pointer, dragging with the primary mouse
+button pans the image, and double-clicking toggles between Fit and 1:1.
+.SH "OPENING FOLDERS"
+Press
+.B o
+in the viewer to open a prompt that accepts a folder path or an image file
+path. A relative path resolves against the folder currently open, while
+.B ~
+and absolute paths work as well. A path to an image file opens that file's
+containing folder with the image selected. Validation errors are shown
+inside the prompt so the path can be corrected. Opening a folder builds a
+fresh sequence for that folder in the current normal or random mode, clears
+the session's rotation and failure state, and drops cached previews.
+Opening an empty folder, or launching Spixr on one, shows the empty-state
+screen rather than exiting; press
+.B o
+to open another folder or
+.B q
+to quit.
+.PP
+Within the prompt:
+.TP
+\fBEnter\fR
+Open the path, or open the highlighted recent folder when the input is
+empty.
+.TP
+\fBEsc\fR
+Cancel the prompt and return to the viewer.
+.TP
+\fBBackspace\fR
+Delete the previous character.
+.TP
+\fBCtrl+U\fR
+Clear the input.
+.TP
+\fBCtrl+V\fR
+Paste text into the input.
+.TP
+\fBTab\fR
+Accept or complete the highlighted directory suggestion.
+.TP
+\fBUp\fR, \fBDown\fR
+Move through directory completion suggestions. When the input is empty,
+the prompt instead lists up to four recent folders, which can be selected
+with
+.B Up
+and
+.B Down
+and opened with
+.BR Enter .
+Recent folders are stored in the state file described under
+.BR FILES .
+.SH CONFIGURATION
+Spixr reads TOML from
+.I $XDG_CONFIG_HOME/spixr/config.toml
+or
+.I ~/.config/spixr/config.toml
+when
+.B XDG_CONFIG_HOME
+is unset or empty. Use
+.B spixr \-\-init\-config
+to write the commented default configuration file to the standard location,
+or
+.B spixr \-\-init\-config \-\-config \fIPATH\fR
+to write it elsewhere. The file is created with mode 0644 and parent
+directories are created as needed; an existing file is never overwritten.
+.PP
+Precedence is: command-line flags override the configuration file, which
+overrides built-in defaults. Configuration file handling:
+.TP
+Missing default config
+Not an error; built-in defaults are used silently.
+.TP
+Broken default config
+If the default file has TOML syntax or type errors, Spixr prints a warning
+and starts with built-in defaults.
+.TP
+Explicit \fB\-\-config\fR \fIPATH\fR
+A missing file, or any TOML syntax or type error, is fatal (exit status 1).
+.TP
+Unknown keys
+Spixr prints a warning, ignores the key, and uses the rest of the file.
+.TP
+Invalid config values
+An invalid enumeration value, colour, out-of-range integer, or empty
+.B start_dir
+produces a warning and that setting falls back to its built-in default.
+.TP
+Invalid command-line values
+An invalid command-line value produces a warning and falls back to the
+value from the configuration file, or to the built-in default if the config
+value is invalid too.
+.PP
+Colours accept
+.B #rgb
+or
+.B #rrggbb
+in either case and are normalised to lowercase
+.BR #rrggbb
+(for example,
+.B #ABC
+becomes
+.BR #aabbcc ).
+.PP
+Configuration keys and defaults:
+.TP
+\fBstart_dir\fR = \fI"~/Pictures"\fR
+Directory opened when Spixr starts without a \fIPATH\fR argument. Supports
+.B ~
+and
+.BR ~/...
+for the current user's home directory. Must be non-empty. Only the exact
+built-in default falls back to the home directory with a warning when
+missing; any other missing or unreadable
+.B start_dir
+is an error.
+.TP
+\fBmode\fR = \fI"normal"\fR
+Navigation mode: \fI"normal"\fR or \fI"random"\fR.
+.TP
+\fBsort\fR = \fI"natural"\fR
+Sort order: \fI"natural"\fR, \fI"name"\fR, \fI"modified"\fR, or
+\fI"size"\fR.
+.TP
+\fBrecursive\fR = \fIfalse\fR
+Include images in subdirectories.
+.TP
+\fBinclude_hidden\fR = \fIfalse\fR
+Include hidden files and directories (names starting with a dot).
+.TP
+\fBwrap\fR = \fItrue\fR
+Wrap around at the start and end of the folder. Also controls Back at the
+start of random-mode history.
+.TP
+\fBfullscreen_on_start\fR = \fIfalse\fR
+Start the viewer in fullscreen mode.
+.TP
+\fBfit_upscale\fR = \fIfalse\fR
+Allow Fit mode to upscale images smaller than the window; keeps manual zoom
+at or above 1:1 when Fit is larger than 1:1.
+.TP
+\fBbackground\fR = \fI"#12141a"\fR
+Letterbox background colour as \fI"#rgb"\fR or \fI"#rrggbb"\fR; normalised
+to lowercase \fI"#rrggbb"\fR.
+.TP
+\fBresample\fR = \fI"auto"\fR
+Resampling filter: \fI"auto"\fR, \fI"linear"\fR, or \fI"nearest"\fR.
+.TP
+\fBshow_info\fR = \fIfalse\fR
+Show the image info overlay on start.
+.TP
+\fBprefetch_count\fR = \fI1\fR
+Number of neighbouring images to prefetch on each side (0\-8). 1 prefetches
+one previous and one next image; 0 disables prefetching.
+.TP
+\fBdecode_workers\fR = \fI1\fR
+Number of background decode workers (1\-4).
+.TP
+\fBmemory_budget_mb\fR = \fI64\fR
+Preview cache budget in MiB (32\-4096). The current full-resolution image
+is not part of this cache; it is bounded by
+.BR max_image_megapixels .
+.TP
+\fBmax_image_megapixels\fR = \fI80\fR
+Maximum image size in megapixels (1\-1000); larger images are rejected
+before full decoding.
+.SS "Sort orders"
+.TP
+\fInatural\fR
+Case-insensitive natural order: runs of digits are compared numerically, so
+.B img2.jpg
+comes before
+.BR img10.jpg .
+Leading zeros, letter case, and finally the full path break ties.
+.TP
+\fIname\fR
+Case-insensitive lexicographic order by file name.
+.TP
+\fImodified\fR
+Newest first, then natural order by name.
+.TP
+\fIsize\fR
+Largest file first, then natural order by name.
+.SH ENVIRONMENT
+.TP
+\fBSPIXR_BACKEND\fR = \fIauto\fR|\fIx11\fR|\fIwayland\fR
+Selects the Gio display backend. Values are case-insensitive and surrounding
+whitespace is ignored.
+.B auto
+(the default) prefers X11 when a reachable X display is advertised through
+.BR DISPLAY ;
+on a Wayland desktop this is normally XWayland. Otherwise it uses native
+Wayland. X11, including XWayland, draws directly in physical display
+pixels, so
+.B 1:1
+means one image pixel per real display pixel and Fit behaves consistently
+under fractional scaling. Gio's native Wayland backend draws into an
+integer-scaled buffer that a compositor on a fractional-scaled output
+(125%, 150%, and so on) downsamples afterwards; native Wayland is
+pixel-exact on integer-scaled outputs (100%, 200%, and so on).
+.B x11
+forces X11 and requires
+.B DISPLAY
+to be set.
+.B wayland
+forces native Wayland and requires
+.B WAYLAND_DISPLAY
+to be set. An unknown value, or a forced backend whose display variable is
+unset, is an error (exit status 1).
+.TP
+\fBDISPLAY\fR
+X11 display name, used by the X11 backend and by
+.B auto
+to detect a reachable X display.
+.TP
+\fBWAYLAND_DISPLAY\fR
+Wayland display name, used by the native Wayland backend and as the
+.B auto
+fallback.
+.TP
+\fBXDG_CONFIG_HOME\fR
+Base directory for user configuration; Spixr reads
+.I $XDG_CONFIG_HOME/spixr/config.toml
+when set and non-empty. Defaults to
+.IR ~/.config .
+.TP
+\fBXDG_STATE_HOME\fR
+Base directory for user state; Spixr stores recent folders in
+.I $XDG_STATE_HOME/spixr/recent.json
+when set and non-empty. Defaults to
+.IR ~/.local/state .
+.TP
+\fBHOME\fR
+Home directory used for
+.B ~
+expansion and for the default configuration and state locations.
+.SH FILES
+.TP
+.I $XDG_CONFIG_HOME/spixr/config.toml
+.TQ
+.I ~/.config/spixr/config.toml
+Optional TOML configuration file (the second path applies when
+.B XDG_CONFIG_HOME
+is unset or empty). It is not created during normal startup; only
+.B \-\-init\-config
+creates it, and a missing default file is not an error.
+.TP
+.I $XDG_STATE_HOME/spixr/recent.json
+.TQ
+.I ~/.local/state/spixr/recent.json
+Recent folders opened through the prompt or launched at startup, up to four,
+listed when the prompt input is empty (the second path applies when
+.B XDG_STATE_HOME
+is unset or empty). Deleting this file only clears recent-folder history.
+.PP
+No other files are created or written. Spixr has no disk thumbnail cache,
+index, or database, and it never modifies, re-encodes, or deletes image
+files; in-memory rotations are not persisted. Uninstalling Spixr removes
+only the program, desktop entry, icon, and manual page, and leaves the
+configuration file and recent-folder state untouched.
+.SH "EXIT STATUS"
+.TP
+\fB0\fR
+Normal exit, including
+.BR \-\-help ,
+.BR \-\-version ,
+and
+.BR \-\-init\-config .
+.TP
+\fB1\fR
+Startup, configuration, filesystem, display backend, or window error, such
+as a missing or unusable \fIPATH\fR, a fatal explicit
+.BR \-\-config ,
+an unreadable start directory or root folder, an invalid
+.BR SPIXR_BACKEND ,
+or a missing display.
+.TP
+\fB2\fR
+Command-line usage error, such as an unknown flag, a malformed flag value,
+conflicting
+.B \-\-mode
+and
+.BR \-\-random ,
+or extra positional arguments.
+.SH EXAMPLES
+.nf
+spixr                                 # open ~/Pictures
+spixr ~/Photos/2026                   # open a folder
+spixr ~/Photos/2026/trip.jpg          # open folder, select trip.jpg
+spixr --mode random --sort modified   # random order, newest first
+spixr --recursive --hidden ~/Pictures # include subfolders and dot-files
+spixr --wrap=false --resample nearest # stop at ends, crisp when zoomed
+spixr --background '#000000' --fit-upscale
+spixr --config ~/.config/spixr/alt.toml
+spixr --init-config                   # write default config file
+SPIXR_BACKEND=wayland spixr ~/Pictures
+.fi
+.SH "SEE ALSO"
+.B README.md
+in the Spixr source tree for full documentation, configuration reference,
+and project layout; the in-application help overlay (press
+.BR ? ).
+.SH LICENSE
+MIT License. Copyright (c) 2026 Spixr contributors. See the
+.B LICENSE
+file in the Spixr source tree for the full license text.

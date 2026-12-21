@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Spixr image viewer">
+  <defs>
+    <linearGradient id="frame" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#b6d0ff"/>
+      <stop offset="1" stop-color="#86aef7"/>
+    </linearGradient>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b3757"/>
+      <stop offset="1" stop-color="#182033"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.38" cy="0.34" r="0.72">
+      <stop offset="0" stop-color="#ffe0a8"/>
+      <stop offset="0.55" stop-color="#ffc46b"/>
+      <stop offset="1" stop-color="#f5a84e"/>
+    </radialGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffc46b" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#ffc46b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="far" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5d8fc7"/>
+      <stop offset="1" stop-color="#446fa0"/>
+    </linearGradient>
+    <linearGradient id="near" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3b9aa1"/>
+      <stop offset="1" stop-color="#236e7e"/>
+    </linearGradient>
+    <clipPath id="photo">
+      <rect x="25" y="29" width="78" height="70" rx="11"/>
+    </clipPath>
+  </defs>
+
+  <!-- Dark app tile -->
+  <rect width="128" height="128" rx="28" fill="#12141a"/>
+  <rect x="1.5" y="1.5" width="125" height="125" rx="26.5" fill="none" stroke="#9cbeff" stroke-opacity="0.14" stroke-width="3"/>
+
+  <!-- Photo glyph: accent frame around a layered mountain landscape -->
+  <rect x="20" y="24" width="88" height="80" rx="16" fill="url(#frame)"/>
+  <g clip-path="url(#photo)">
+    <rect x="25" y="29" width="78" height="70" fill="url(#sky)"/>
+    <circle cx="81" cy="51" r="30" fill="url(#glow)"/>
+    <circle cx="81" cy="51" r="10.5" fill="url(#sun)"/>
+    <path d="M 22 103 L 47 62 L 60 79 L 73 63 L 106 103 Z" fill="url(#far)"/>
+    <path d="M 18 105 L 43 79 L 57 89 L 80 64 L 110 105 Z" fill="url(#near)"/>
+    <path d="M 80 64 L 86.5 71 L 82.5 69.8 L 80 73.6 L 77 69.8 L 73.5 71 Z" fill="#cfe0ff"/>
+    <rect x="25" y="29" width="78" height="70" rx="11" fill="none" stroke="#12141a" stroke-opacity="0.35" stroke-width="1.5"/>
+  </g>
+</svg>

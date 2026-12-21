@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Spixr
+GenericName=Image Viewer
+Comment=Keyboard-first, read-only image viewer
+Exec=spixr %f
+Icon=spixr
+Terminal=false
+Categories=Graphics;Viewer;Photography;
+MimeType=image/jpeg;image/png;image/webp;image/bmp;image/tiff;image/gif;
+StartupNotify=true

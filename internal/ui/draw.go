@@ -27,7 +27,7 @@ var (
 	colFaint     = color.NRGBA{R: 0x7C, G: 0x86, B: 0x98, A: 0xFF}
 	colAccent    = color.NRGBA{R: 0x9C, G: 0xBE, B: 0xFF, A: 0xFF}
 	colError     = color.NRGBA{R: 0xFF, G: 0x9D, B: 0x9D, A: 0xFF}
-	colPanel     = color.NRGBA{R: 0x0D, G: 0x0F, B: 0x15, A: 0xE8}
+	colPanel     = color.NRGBA{R: 0x0D, G: 0x0F, B: 0x15, A: 0xF5}
 	colToast     = color.NRGBA{R: 0x18, G: 0x1C, B: 0x26, A: 0xF2}
 	colToastErr  = color.NRGBA{R: 0x3B, G: 0x18, B: 0x1C, A: 0xF2}
 	colScrim     = color.NRGBA{A: 0xB8}
@@ -822,7 +822,7 @@ func (a *App) drawPrompt(gtx layout.Context) {
 		y += gap
 		drawLabel(gtx, a.shaper, sectionTitle, sectionSt, x, y, innerW)
 		y += sectionH + sugSectionGap
-		selBg := color.NRGBA{R: 0x9C, G: 0xBE, B: 0xFF, A: 0x30}
+		selBg := color.NRGBA{R: 0x9C, G: 0xBE, B: 0xFF, A: 0x26}
 		for i, s := range sugs {
 			rowH := rowHeights[i]
 			st := sugSt

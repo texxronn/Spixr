@@ -175,9 +175,11 @@ func (a *App) toggleFitActual() {
 // buttons 4-7 as scroll events, so one physical notch arrives twice with the
 // same position, delta and nearly identical timestamp.
 func (a *App) isDuplicateX11Scroll(ev pointer.Event) bool {
+	samePos := math.Abs(float64(ev.Position.X-a.lastScroll.Position.X)) <= 2 &&
+		math.Abs(float64(ev.Position.Y-a.lastScroll.Position.Y)) <= 2
 	dup := a.lastScrollValid &&
 		ev.Scroll == a.lastScroll.Scroll &&
-		ev.Position == a.lastScroll.Position &&
+		samePos &&
 		ev.Modifiers == a.lastScroll.Modifiers &&
 		(ev.Time == a.lastScroll.Time || absDuration(ev.Time-a.lastScroll.Time) <= 5*time.Millisecond)
 	if dup {
@@ -197,7 +199,12 @@ func absDuration(d time.Duration) time.Duration {
 }
 
 func (a *App) handleScroll(now time.Time, ev pointer.Event) {
-	if a.tex == nil || a.allFailed || a.seq.Len() == 0 {
+	if a.helpOpen || a.promptOpen || a.allFailed || a.seq.Len() == 0 {
+		return
+	}
+	// Fit-mode wheel navigation must keep working while the current image is
+	// still decoding (a.tex is nil until a preview or full decode arrives).
+	if a.isZoomMode() && a.tex == nil {
 		return
 	}
 	if a.x11Backend && a.isDuplicateX11Scroll(ev) {
