@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"gioui.org/app"
 
@@ -70,7 +71,7 @@ func run(args []string) int {
 	report(warnings)
 
 	if opts.Headless {
-		rootDir, entries, initialPath, code := resolveStart(opts.Path, cfg)
+		rootDir, entries, initialPath, code := resolveStart(headlessStartArg(opts.Path, cfg), cfg)
 		if code != 0 {
 			return code
 		}
@@ -140,6 +141,23 @@ func initConfig(path string) int {
 	}
 	fmt.Printf("Wrote default configuration to %s\n", path)
 	return 0
+}
+
+// headlessStartArg chooses the path used to resolve the startup folder in
+// headless mode. An explicit positional path always wins. Otherwise, when
+// web.roots is non-empty, headless mode starts in the first configured allowed
+// root (so `spixr --headless --web-root=.` serves the current folder). With no
+// roots configured, "" is returned so the normal start_dir logic applies.
+func headlessStartArg(path string, cfg config.Config) string {
+	if path != "" {
+		return path
+	}
+	for _, root := range cfg.Web.Roots {
+		if trimmed := strings.TrimSpace(root); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
 }
 
 // resolveStart determines the folder to browse, its image snapshot, and an

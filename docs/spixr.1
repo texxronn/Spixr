@@ -542,18 +542,22 @@ Allowed roots: by default web clients may browse only the startup folder
 (the positional
 .I PATH
 argument, its containing folder for an image file, or
-.BR start_dir ).
-Configured
+.B start_dir
+when no path and no web roots are given). Configured
 .B [web] roots
 or repeated
 .B \-\-web\-root
-flags replace that default; every root must exist and be a directory, and
-the startup folder must be equal to or inside one of the roots or Spixr
-exits with an error before listening. Roots are resolved to canonical real
-paths, and containment is checked after symlink resolution, so a symlink
-cannot escape an allowed root. Folder opening, completion suggestions,
-image requests, and recents are all filtered to the allowed roots. Opening
-a folder from the browser updates the shared recent-folders state file
+flags replace that default; with no positional path Spixr starts in the
+first configured root (for example,
+.B spixr \-\-headless \-\-web\-root=.
+serves and starts in the current folder). Every root must exist and be a
+directory. An explicit positional path must be equal to or inside one of
+the roots or Spixr exits with an error before listening. Roots are resolved
+to canonical real paths, and containment is checked after symlink
+resolution, so a symlink cannot escape an allowed root. Folder opening,
+completion suggestions, image requests, and recents are all filtered to the
+allowed roots. Opening a folder from the browser updates the shared
+recent-folders state file
 (best effort).
 .PP
 The server binds to
@@ -759,9 +763,11 @@ Supports
 and
 .BR ~/... .
 When unset or empty, only the startup folder is allowed. Explicit roots
-replace that default, and the startup folder must be equal to or inside one
-of them or Spixr exits with an error. Roots are canonicalised and checked
-after symlink resolution. Overridden by repeatable
+replace that default. With no positional path, headless mode starts in the
+first configured root; an explicit positional path must be equal to or
+inside one of the roots or Spixr exits with an error. Roots are
+canonicalised and checked after symlink resolution. Overridden by
+repeatable
 .BR \-\-web\-root .
 .PP
 The viewer default keys above (sorting, filtering, mode, fit_upscale,

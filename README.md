@@ -112,7 +112,7 @@ The race-enabled run is slower but worthwhile when changing the background decod
 spixr [flags] [file|folder]
 ```
 
-With no path argument, Spixr opens `start_dir` from the configuration, which defaults to `~/Pictures`. A leading `~` or `~/...` in a path argument or in `start_dir` is expanded to your home directory.
+With no path argument, desktop Spixr opens `start_dir` from the configuration, which defaults to `~/Pictures`. In headless mode with configured `[web] roots` (or `--web-root`), no-path launches start in the first allowed root instead. A leading `~` or `~/...` in a path argument, in `start_dir`, or in web roots is expanded to your home directory.
 
 - **Folder argument:** opens that folder using the configured sort, recursive, and hidden-file settings.
 - **File argument:** opens the file's containing folder with that file selected. The file must be a supported image type.
@@ -148,7 +148,7 @@ Command-line values override the configuration file, which overrides built-in de
 | `--web-bind ADDR` | `[web] bind` | IP address or hostname for the headless HTTP listener (default `127.0.0.1`). |
 | `--web-port N` | `[web] port` | Port for the headless HTTP listener (1-65535, default `7749`). |
 | `--web-public-url URL` | `[web] public_url` | Public `http`/`https` base URL printed in the startup link when running behind Caddy or Tailscale (optional). |
-| `--web-root DIR` | `[web] roots` | Allowed root folder for web clients. Repeatable; the first occurrence replaces any configured `web.roots` and further occurrences add to the list. When omitted, only the startup folder is allowed. |
+| `--web-root DIR` | `[web] roots` | Allowed root folder for web clients. Repeatable; the first occurrence replaces any configured `web.roots` and further occurrences add to the list. With no positional `PATH`, headless mode starts in the first allowed root (for example, `spixr --headless --web-root=.` serves the current folder). When omitted, only the startup folder is allowed. |
 
 At most one positional `file|folder` argument is accepted; extra positional arguments are a usage error.
 
@@ -187,6 +187,7 @@ spixr --headless --web-root ~/Pictures --web-root ~/Downloads ~/Pictures
 
 ```sh
 spixr --headless ~/Pictures
+spixr --headless --web-root=.        # start in the first allowed root (the current folder)
 ```
 
 Startup prints the listen address and a one-time URL:
@@ -213,9 +214,9 @@ Open mode prints a persistent URL (`http://127.0.0.1:7749/`) with no token and n
 
 ### Allowed folders (roots)
 
-- By default, web clients may browse only the **startup folder**: the positional `file|folder` argument (or its containing folder if you pass an image file), or `start_dir` when no path is given.
-- To allow more folders, list them in `[web] roots` in the config file or pass `--web-root DIR` (repeatable; the first occurrence replaces configured roots). `~` and `~/...` are expanded.
-- Every root must exist and be a directory, and the startup folder must be equal to or inside one of the roots; otherwise Spixr exits with an error before listening. Symlinks are resolved to canonical real paths before the containment check, so a symlink cannot escape an allowed root. Folder opening, completion suggestions, image requests, and recents are all checked against the roots.
+- By default, web clients may browse only the **startup folder**: the positional `file|folder` argument (or its containing folder if you pass an image file), `start_dir` when no path and no web roots are given, or the **first allowed root** when no path is given and `[web] roots`/`--web-root` is configured.
+- To allow more folders, list them in `[web] roots` in the config file or pass `--web-root DIR` (repeatable; the first occurrence replaces configured roots). `~` and `~/...` are expanded. For example, `spixr --headless --web-root=.` from a folder serves that folder as the first root, and `spixr --headless --web-root ~/Pictures --web-root ~/Downloads` starts in `~/Pictures` with both folders allowed.
+- Every root must exist and be a directory. A positional `PATH` must be equal to or inside one of the roots; otherwise Spixr exits with an error before listening (the configured roots are never silently expanded by a positional path). Symlinks are resolved to canonical real paths before the containment check, so a symlink cannot escape an allowed root. Folder opening, completion suggestions, image requests, and recents are all checked against the roots.
 - Recent folders (`$XDG_STATE_HOME/spixr/recent.json`) are shared with desktop Spixr; opening a folder from the browser updates them (best effort), and suggestions only show entries inside the allowed roots.
 
 ### Bind address, port, and public URL
@@ -506,7 +507,7 @@ public_url = ""
 | `[web] bind` | `"127.0.0.1"` | IP literal or hostname | Interface the headless HTTP server listens on. `0.0.0.0` listens on all IPv4 interfaces; IPv6 literals are accepted. |
 | `[web] port` | `7749` | 1-65535 | Port for the headless HTTP server. |
 | `[web] public_url` | `""` | Empty, or `http(s)://host[:port]` | Base URL printed in the startup link when running behind Caddy/Tailscale. Normalised without a trailing `/`; must have a host and no query or fragment. Use a dedicated hostname at the root path. |
-| `[web] roots` | unset (startup folder only) | Array of non-empty directory paths | Extra folders web clients may browse. Supports `~` and `~/...`. When unset or empty, only the startup folder is allowed; the startup folder must be inside the configured roots. |
+| `[web] roots` | unset (startup folder only) | Array of non-empty directory paths | Extra folders web clients may browse. Supports `~` and `~/...`. When unset or empty, only the startup folder is allowed. When non-empty and no `PATH` argument is given, headless mode starts in the first root; an explicit `PATH` must lie inside the roots. |
 
 ### Resampling
 

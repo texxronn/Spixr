@@ -93,7 +93,7 @@ func resolveRoots(cfg config.Config, rootDir string) (roots []string, startDir s
 		}
 	}
 	if !allowed {
-		return nil, "", fmt.Errorf("startup folder %s is outside web.roots", realStart)
+		return nil, "", fmt.Errorf("startup folder %s is outside web.roots; pass a path inside an allowed root or add it to [web] roots / --web-root", realStart)
 	}
 	return roots, absStart, nil
 }

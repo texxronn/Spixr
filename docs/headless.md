@@ -25,13 +25,17 @@ One-time link: the first browser to open it claims it. Restart Spixr for a new l
 
 Open that URL in a browser on the same machine. When you are done, stop Spixr with `Ctrl+C` (or `SIGTERM` from your service manager); it shuts down gracefully.
 
-With no path argument, Spixr resolves the startup folder exactly as in desktop mode (`start_dir`, which defaults to `~/Pictures`). Passing an image file opens its containing folder, which becomes the allowed root. See [Allowed roots](#allowed-roots) to serve more folders.
+With no path argument, Spixr starts in the first configured allowed root when `[web] roots` or `--web-root` is non-empty (so `spixr --headless --web-root=.` from a folder serves that folder). With no roots configured, it resolves the startup folder as in desktop mode (`start_dir`, which defaults to `~/Pictures`). Passing an image file opens its containing folder, which becomes the allowed root. See [Allowed roots](#allowed-roots) to serve more folders.
 
 Useful variations:
 
 ```sh
 spixr --headless --web-port 8080 ~/Pictures
-spixr --headless --web-root ~/Pictures --web-root ~/Downloads ~/Pictures
+spixr --headless --web-root=.                 # serve and start in the current folder
+spixr --headless --web-root ~/Pictures --web-root ~/Downloads
+                                               # start in ~/Pictures, allow both folders
+spixr --headless --web-root ~/Pictures --web-root ~/Downloads ~/Downloads
+                                               # start in ~/Downloads (explicit PATH)
 spixr --headless=open ~/Pictures            # no auth; trusted networks only
 spixr --headless --config ~/.config/spixr/config.toml ~/Pictures
 ```
@@ -126,9 +130,9 @@ CLI details for these flags:
 
 The allowed roots are the security boundary for web clients. Images outside them can never be listed, streamed, suggested, or opened through the browser.
 
-- **Default:** the startup folder only. This is the resolved positional argument (or its containing folder for an image file), or the resolved `start_dir` when no path is given. No configuration is needed for the common case of serving one folder.
+- **Default:** the startup folder only. This is the resolved positional argument (or its containing folder for an image file), the resolved `start_dir` when no path and no roots are given, or the first configured root when no path is given but `[web] roots`/`--web-root` is set. No configuration is needed for the common case of serving one folder.
 - **Explicit roots:** set `[web] roots = [...]` in the config file, or pass one or more `--web-root DIR` flags. `~` and `~/...` are expanded for the current user. Each root is cleaned, made absolute, and resolved through symlinks (`EvalSymlinks`), and must be an existing directory; duplicates are removed. A missing or non-directory root is a startup error.
-- **Startup folder must be inside a root.** When explicit roots are configured they replace the default, so the startup folder itself must be equal to or inside one of them. Otherwise Spixr refuses to start with an error such as `startup folder /home/you/Pictures is outside web.roots`. Add the startup folder to the list or launch Spixr on a folder inside a root.
+- **Startup folder selection:** with no positional path and non-empty roots, Spixr automatically starts in the **first** configured root (so `spixr --headless --web-root=.` serves and starts in the current folder). When a positional `PATH` is given, that path (or an image file's containing folder) must be equal to or inside one of the roots; otherwise Spixr refuses to start with an error such as `startup folder /home/you/Photos is outside web.roots; pass a path inside an allowed root or add it to [web] roots / --web-root`. Put the folder in the roots list or pass a path inside an existing root. With no roots configured, the positional path or `start_dir` is used as both startup folder and the single allowed root.
 - **Symlink containment.** Path containment is checked against canonical real paths. A symlink inside an allowed root that points to an image or directory outside the roots is rejected for image requests, folder opening, scanning, completion, and recents. Symlinks that stay inside the roots work normally.
 - **Scanning.** Folder scans apply the same containment filter to every entry, so even a recursive scan cannot surface an image whose real path leaves the roots.
 - **Opening folders and images.** The browser's `o` prompt mirrors the desktop prompt: it accepts a directory path or image file path, expands `~`, resolves relative paths against the session's current folder, shows friendly validation errors inline, and rejects anything outside the roots with `Outside allowed folders: <path>`.
@@ -233,7 +237,7 @@ By default a user service runs only while you are logged in. To keep it running 
 - **Never expose Spixr directly to the internet.** The built-in server is plain HTTP, single-user, and has no rate limiting, account system, or brute-force protection. In token mode the link is single-use and random, but the HTTP traffic itself is unencrypted; use TLS at a proxy if traffic crosses any network you do not trust.
 - **Use token mode by default.** If you need open mode, confine it to loopback or a Tailnet with ACLs that restrict who can reach the port, and remember anyone who can reach it can browse all allowed roots.
 - **Restart to rotate access.** Restarting invalidates the old one-time link, all auth cookies, and all viewer sessions. Clearing the browser cookie or restarting also helps if you suspect a link was shared or a browser was left signed in. Tokens and cookies are never written to disk.
-- **Limit allowed roots.** Grant only the folders you need. Remember that configured `roots` replace the default, and the startup folder must be inside them. Symlinks leading outside the roots are rejected.
+- **Limit allowed roots.** Grant only the folders you need. Configured `roots` replace the startup-folder default; with no positional path Spixr starts in the first root, and an explicit path must lie inside the roots. Symlinks leading outside the roots are rejected.
 - **Read-only by design.** Spixr never writes to image folders; the only file it writes is the shared recent-folders file (`$XDG_STATE_HOME/spixr/recent.json`), updated when folders are opened. There is no upload, rename, or delete endpoint.
 - **Browser hardening.** Responses send `Content-Security-Policy` (`default-src 'self'; script-src 'self'; ...; frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`, and `Referrer-Policy: no-referrer`. The frontend loads no external scripts, fonts, or styles. Mutating API calls require JSON content types and same-origin `Origin` headers, and no CORS headers are emitted.
 - **Tailnet ACLs.** If you publish through Tailscale, use ACLs to limit which users and devices can reach the Spixr hostname. Tailscale identity is independent of Spixr's own one-time-token or open-mode auth; both layers apply.
@@ -267,7 +271,7 @@ Caddy could not connect to Spixr. Check that Spixr is running, that the `reverse
 Another process (often another Spixr instance or an old service) is using the port. Pick another port with `--web-port N` or `[web] port`, or stop the other process (`ss -ltnp | grep 7749`). Check that the configured `bind` address exists on this machine (for example a Tailscale IP is only present while Tailscale is up).
 
 **Startup fails with "startup folder ... is outside web.roots".**
-Explicit `roots` replace the default startup-folder root, and the folder passed on the command line (or `start_dir`) must be equal to or inside one of them. Add the startup folder to `[web] roots`/`--web-root`, or launch Spixr pointing at a folder inside an existing root. Remember roots are canonicalised, so use the real path if symlinks are involved.
+You passed a positional folder (or an image file) that is not inside any configured root. Either launch Spixr pointing at a folder inside an existing root, add the folder to `[web] roots`/`--web-root`, or omit the positional path so headless mode starts in the first configured root (for example, `spixr --headless --web-root=.` from the folder you want to serve). Remember roots are canonicalised, so use the real path if symlinks are involved.
 
 **The printed URL uses the wrong hostname or port.**
 `public_url` (or `--web-public-url`) only affects the printed link base. Set it to the external `https://host` origin users visit behind your proxy, with no query, fragment, or path prefix, for example `--web-public-url https://spixr.example-tailnet.ts.net`. Without it, Spixr prints `http://<bind-or-127.0.0.1>:<port>`. Fragment tokens are tied to that page's origin, so users must open the URL on the proxied hostname.
