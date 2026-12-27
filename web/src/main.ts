@@ -1187,6 +1187,11 @@ class App {
     const key = e.key;
     const repeat = e.repeat;
     switch (key) {
+      case ' ':
+        if (e.shiftKey) return;
+        e.preventDefault();
+        void this.navigate(1);
+        return;
       case 'ArrowLeft':
         e.preventDefault();
         if (e.shiftKey) this.panByDir(-1, 0);

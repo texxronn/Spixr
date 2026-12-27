@@ -501,6 +501,7 @@ type helpRow struct {
 var helpRows = []helpRow{
 	{heading: true, desc: "NAVIGATION"},
 	{key: "← / →", desc: "Previous / next image"},
+	{key: "Space", desc: "Next image"},
 	{key: "Home / End", desc: "First / last image in sorted order"},
 	{key: "r", desc: "Toggle random order"},
 	{key: "t", desc: "Cycle ctime order: newest → oldest → off"},

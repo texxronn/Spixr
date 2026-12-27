@@ -280,7 +280,7 @@ Caddy on loopback is trusted to report `X-Forwarded-Proto: https`, so the auth c
 | Key(s) | Action | Details |
 | --- | --- | --- |
 | `Left` | Previous image | Retraces history in random mode. |
-| `Right` | Next image | Draws from the shuffle bag in random mode. |
+| `Right`, `Space` | Next image | Draws from the shuffle bag in random mode. |
 | `Home` | First image | First in sorted order. In random mode, starts a fresh random cycle at that image. |
 | `End` | Last image | Last in sorted order. In random mode, starts a fresh random cycle at that image. |
 | `r` | Toggle random order | Shuffle-bag order; keeps the current image. |

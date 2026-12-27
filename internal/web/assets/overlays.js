@@ -5,6 +5,7 @@ const HELP_SECTIONS = [
         heading: 'NAVIGATION',
         rows: [
             ['← / →', 'Previous / next image'],
+            ['Space', 'Next image'],
             ['Home / End', 'First / last image in sorted order'],
             ['r', 'Toggle random order'],
             ['t', 'Cycle ctime order: newest → oldest → off'],

@@ -455,6 +455,17 @@ func (a *App) handleViewerKey(gtx layout.Context, ke key.Event) {
 		return
 	}
 
+	// Space advances to the next image, like Right arrow (repeats allowed).
+	if name == key.NameSpace {
+		if hasSystemMod(mods) || hasShift(mods) {
+			return
+		}
+		if a.keyAction(ke, false) {
+			a.navigate(1)
+		}
+		return
+	}
+
 	// Home/End jump within sorted order.
 	if name == key.NameHome || name == key.NameEnd {
 		if hasSystemMod(mods) || hasShift(mods) {
